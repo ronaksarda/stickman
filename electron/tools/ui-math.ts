@@ -1,4 +1,4 @@
-// Pure UI coordinate mapping and key-combo parsing (no Electron imports so tests run in plain Node).
+// Trimming the list of elements on screen, and key-combo parsing (no Electron imports so tests run in plain Node).
 
 export type ModKey = 'ctrl' | 'alt' | 'shift' | 'win';
 
@@ -34,6 +34,37 @@ for (let c = 65; c <= 90; c++) KEY_VK[String.fromCharCode(c).toLowerCase()] = c;
 for (let c = 48; c <= 57; c++) KEY_VK[String.fromCharCode(c)] = c; // 0-9
 
 type Box = { x: number; y: number; width: number; height: number };
+/** Two small pictures of the screen, 4 bytes for each pixel: is it still the same? A blinking cursor or the clock is no change. */
+export function sameLook(a: Buffer, b: Buffer): boolean {
+  if (a.length !== b.length) return false;
+  let other = 0;
+  for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 40) other++;
+  return other < a.length / 4 / 250;
+}
+
+type Point = { x: number; y: number };
+
+/** What the mouse meant while they spoke: the area they drew a circle around, or the spot where it stopped. null = it was over his own window. */
+export function pointedAt(trail: (Point | null)[]): Box | null {
+  let best: Box | null = null;
+  let most = 0;
+  trail.forEach((from, i) => {
+    if (!from) return;
+    let [x1, y1, x2, y2, twice] = [from.x, from.y, from.x, from.y, 0];
+    for (let j = i + 1; j < trail.length; j++) {
+      const p = trail[j], q = trail[j - 1];
+      if (!p || !q) return;
+      twice += (q.x - from.x) * (p.y - from.y) - (p.x - from.x) * (q.y - from.y); // twice the area inside, so a move there and back is no circle
+      [x1, y1, x2, y2] = [Math.min(x1, p.x), Math.min(y1, p.y), Math.max(x2, p.x), Math.max(y2, p.y)];
+      const [w, h] = [x2 - x1, y2 - y1];
+      if (w <= 40 || h <= 15 || w * h <= most || Math.abs(twice) < w * h || Math.hypot(p.x - from.x, p.y - from.y) > Math.max(20, Math.min(w, h) * 0.35)) continue;
+      most = w * h;
+      best = { x: x1, y: y1, width: w, height: h };
+    }
+  });
+  const end = trail.at(-1);
+  return best ?? (end ? { ...end, width: 0, height: 0 } : null);
+}
 
 /** Keep the prompt small on busy windows: the page itself first, then fields and tabs, then toolbar buttons. Order stays. */
 export function trimEls<T extends { type: string; focused?: boolean; rect: Box }>(els: T[], max = 110): T[] {
@@ -44,22 +75,6 @@ export function trimEls<T extends { type: string; focused?: boolean; rect: Box }
   const rank = (e: T) => (e.focused || e.type === 'Document' ? 0 : e.type === 'Edit' || e.type === 'ComboBox' ? 1 : inside(e.rect) ? 2 : e.type === 'TabItem' ? 3 : 4);
   const keep = new Set(els.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i).slice(0, max).map((x) => x.e));
   return els.filter((e) => keep.has(e));
-}
-
-const clamp1000 = (n: number) => Math.min(1000, Math.max(0, n));
-
-/** Map normalized 0..1000 [y, x] or [ymin, xmin, ymax, xmax] to global Electron DIPs. */
-export function normToDip(
-  target: { y: number; x: number } | { box: [number, number, number, number] },
-  display: { bounds: { x: number; y: number }; size: { width: number; height: number } },
-): { x: number; y: number } {
-  const [y, x] = 'box' in target
-    ? [(target.box[0] + target.box[2]) / 2, (target.box[1] + target.box[3]) / 2]
-    : [target.y, target.x];
-  return {
-    x: Math.round(display.bounds.x + (clamp1000(x) / 1000) * display.size.width),
-    y: Math.round(display.bounds.y + (clamp1000(y) / 1000) * display.size.height),
-  };
 }
 
 /** Parse and validate a shortcut like "Ctrl+Shift+Tab" or "Enter". */

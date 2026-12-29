@@ -4,19 +4,20 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     />
     <title>Stick</title>
     <link rel="stylesheet" href="./main.css" />
   </head>
   <body class="couch">
-    <div id="bubble" class="bubble" aria-hidden="true" hidden></div>
+    <div id="bubble" class="bubble" hidden><div id="line" aria-hidden="true"></div><div id="chips" hidden></div></div>
     <div id="said" class="sr-only" role="status" aria-live="polite"></div>
     <canvas id="sprite" aria-label="Stick, a small stickman. Click him to talk." role="img"></canvas>
     <div class="tools">
       <button id="mute" class="hit" type="button" aria-label="Mute his voice" aria-pressed="false" title="Voice on or off. He keeps working either way.">🔊</button>
       <button id="collapse" class="collapse hit" type="button" aria-label="Show the chat" aria-pressed="false" title="Show or hide the chat">💬</button>
-      <button id="quit" class="quit hit" type="button" aria-label="Quit Stick" title="Quit Stick">✕</button>
+      <button id="halt" class="quit hit" type="button" aria-label="Stop what he is doing" title="Stop what he is doing">■</button>
+      <button id="more" class="hit" type="button" aria-label="Menu, with Quit" title="Menu, with Quit">☰</button>
     </div>
     <script type="module" src="./couch.ts"></script>
   </body>

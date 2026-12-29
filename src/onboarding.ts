@@ -1,3 +1,5 @@
+// The setup page: shows one step at a time and sends what you filled in to electron/onboarding.ts.
+
 import type { CouchApi } from '../electron/preload';
 import { renderPrivacy } from './privacy';
 
@@ -6,8 +8,9 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const check = (id: string) => $<HTMLInputElement>(id);
 
 function show(step: number) {
-  for (let i = 0; i <= 3; i++) $(`s${i}`).hidden = i !== step;
-  $(`s${step}`).querySelector<HTMLElement>('button.primary:not([hidden]), input')?.focus();
+  for (let i = 0; i <= 2; i++) $(`s${i}`).hidden = i !== step;
+  const at = $(`s${step}`);
+  (at.querySelector<HTMLElement>('button.primary:not([hidden], :disabled)') ?? at.querySelector('input'))?.focus(); // Enter goes on
 }
 
 function folderRow(path: string, checked: boolean) {
@@ -29,19 +32,21 @@ $('download').addEventListener('click', () => {
   $('bar').hidden = false;
   api.send({ c: 'obDownload' });
 });
-$('next0').addEventListener('click', () => api.send({ c: 'obPermissions' }));
+// A key was pasted, but not saved: on a small screen this button hides "Save keys", and the key was gone.
+const pasted = () => [...$('keysForm').querySelectorAll<HTMLInputElement>('input')].some((i) => i.value.trim());
+$('next0').addEventListener('click', () => (pasted() ? $<HTMLFormElement>('keysForm').requestSubmit() : api.send({ c: 'obPermissions' })));
 $('keysForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const keys: Record<string, string> = {};
   for (const i of $('keysForm').querySelectorAll<HTMLInputElement>('input')) {
     const v = i.value.trim();
     if (!v) continue;
-    if (!/^[\w\-.]{8,200}$/.test(v)) return void ($('keysErr').textContent = `${i.name} looks wrong. Copy it again, no spaces.`);
+    if (!/^[\w\-.]{8,200}$/.test(v)) return void ($('keysErr').textContent = 'That key looks cut off. Please copy it again, without spaces.');
     keys[i.name] = v;
     i.value = ''; // the page never keeps a key
   }
-  $('keysErr').textContent = '';
-  api.send({ c: 'obKeys', keys });
+  $('keysErr').textContent = Object.keys(keys).length ? 'Checking...' : 'Please paste a key first.';
+  if (Object.keys(keys).length) api.send({ c: 'obKeys', keys });
 });
 $('addFolder').addEventListener('click', () => api.send({ c: 'obAddFolder' }));
 $('save').addEventListener('click', () =>
@@ -56,29 +61,24 @@ $('save').addEventListener('click', () =>
     fullControl: check('fullControl').checked,
   }),
 );
-$('qForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const v = check('qInput').value.trim();
-  if (!v) return;
-  check('qInput').value = '';
-  api.send({ c: 'obAnswer', text: v });
-});
-$('skip').addEventListener('click', () => api.send({ c: 'obSkip' }));
+const tries = [...document.querySelectorAll<HTMLButtonElement>('.try button:not(#back)')];
+for (const b of tries) b.addEventListener('click', () => api.send({ c: 'obAnswer', text: b.textContent }));
+$('back').addEventListener('click', () => (show(0), $('keysForm').querySelector('input')!.focus()));
 $('close').addEventListener('click', () => window.close());
 
 const BRAIN: Record<string, string> = {
-  ok: 'The local brain is ready. Your files and its thinking stay on this machine.',
-  'not-installed': 'Ollama is not installed. It runs the brain (Gemma) on this computer. Get it, start it, then check again.',
-  'not-running': 'Ollama is installed but not running. Start it, then check again.',
-  'model-missing': 'Ollama runs, but the Gemma model is not downloaded yet.',
-  'no-key': 'You picked the cloud brain, but there is no Gemini key yet. Paste one below, or switch back to local in the tray.',
+  ok: 'All set. My AI runs on this PC, and your files stay here.',
+  'not-installed': 'I need an AI to think with. Quickest: paste one free key below. Or run it on this PC with Ollama (3 GB).',
+  'not-running': 'Ollama is installed but not running. Please start it, then press Check again.',
+  'model-missing': 'Almost there. Ollama runs, only the AI model is missing. The button below gets it.',
+  'no-key': 'I need one free key to think. "get one" below opens the page where you make it.',
 };
 
 api.on((ev) => {
   if (ev.t === 'obStep') show(ev.step);
   else if (ev.t === 'obBrain') {
     $('brainText').textContent =
-      ev.status === 'ok' && ev.provider === 'gemini' ? 'The cloud brain (Gemma via the Gemini API) is ready. Requests go to Google; files only if you allow it below.' : BRAIN[ev.status];
+      ev.status === 'ok' && ev.provider === 'gemini' ? 'All set. What you ask goes to the AI service of your key. Files go only if you allow it on the next page.' : BRAIN[ev.status];
     $('install').hidden = ev.status !== 'not-installed';
     const dl = $<HTMLButtonElement>('download');
     dl.hidden = ev.status !== 'model-missing';
@@ -87,9 +87,17 @@ api.on((ev) => {
     // The brain is not required to finish setup: buttons like dim and pause still work without it.
     $<HTMLButtonElement>('next0').disabled = false;
     $<HTMLButtonElement>('next0').textContent = ev.status === 'ok' ? 'Next' : 'Skip for now';
+    if (ev.status === 'ok' && !$('s0').hidden) $('next0').focus();
+    for (const b of tries) b.disabled = ev.status !== 'ok';
+    $('noBrain').hidden = $('back').hidden = ev.status === 'ok';
+    if ($('s2').hidden) return;
+    const first = ev.status === 'ok' ? tries[0] : $('back');
+    first.focus();
+    const { x, y, width, height } = first.getBoundingClientRect();
+    api.send({ c: 'tiles', rects: { first: { x, y, width, height } } }); // he comes over and points at it
   } else if (ev.t === 'obProgress') {
     $<HTMLProgressElement>('bar').value = ev.pct;
-    $('brainText').textContent = `Downloading the brain... ${ev.pct}%`;
+    $('brainText').textContent = `Downloading the AI... ${ev.pct}%`;
   } else if (ev.t === 'obSettings') {
     $('folders').replaceChildren();
     for (const r of ev.roots) folderRow(r.path, r.checked);
@@ -101,10 +109,9 @@ api.on((ev) => {
     check('sendNames').checked = ev.sendFileNames;
     check('sendContents').checked = ev.sendFileContents;
   } else if (ev.t === 'obFolder') folderRow(ev.path, true);
+  else if (ev.t === 'obKeyWrong') $('keysErr').textContent = `The ${ev.names.map((k) => k.split('_')[0]).join(', ')} key didn't work. Please copy it again, all of it. Nothing was saved.`;
   else if (ev.t === 'obKeys') {
+    $('keysErr').textContent = '';
     for (const [k, on] of Object.entries(ev.set)) $(`k-${k}`).textContent = on ? '(saved)' : '';
-  } else if (ev.t === 'obQuestion') {
-    $('qText').textContent = `${ev.index + 1}/5. ${ev.text}`;
-    check('qInput').focus();
   }
 });

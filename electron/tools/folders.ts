@@ -1,13 +1,16 @@
+// The smallest tool file. Read this one first, all the others are built the same way:
+// a function called run, that does the thing and returns what he should say.
+//
 // Open and make folders without a brain round trip per click. Names only: the model has no field for a path.
 import { app, shell } from 'electron';
 import { mkdir, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { ToolError, type Tool } from './rt';
 
-const KNOWN = { desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', photos: 'pictures', music: 'music', videos: 'videos', home: 'home' } as const;
+export const KNOWN = { desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', photos: 'pictures', music: 'music', videos: 'videos', home: 'home' } as const;
 export type Where = 'desktop' | 'documents' | 'downloads';
 
-const tidy = (s: string) => s.toLowerCase().replace(/^(the|my) /, '').replace(/ (folder|directory)$/, '').trim();
+export const tidy = (s: string) => s.toLowerCase().replace(/^(the|my) /, '').replace(/ (folder|directory)$/, '').trim();
 
 /** A folder by name: the well-known ones, else the closest match in Desktop, Documents and Downloads, two levels deep. */
 export async function findFolder(name: string): Promise<string | null> {
@@ -30,24 +33,26 @@ export async function findFolder(name: string): Promise<string | null> {
   return near;
 }
 
+// The names on the left are the same as in the catalog in policy.ts. That is how a step from the AI finds its code.
+// throw new ToolError('...') = it did not work, and this is the sentence he says about it.
 export const folderTools: Record<string, Tool<any>> = {
   'folder.open': {
     async run(a: { name: string }) {
       const dir = await findFolder(a.name);
-      if (!dir) throw new ToolError(`Can't find a folder called ${a.name}.`);
-      if (await shell.openPath(dir)) throw new ToolError("Windows wouldn't open that folder.");
+      if (!dir) throw new ToolError(`I can't find a folder called ${a.name}. Is the name a bit different?`);
+      if (await shell.openPath(dir)) throw new ToolError("Windows couldn't open that folder. Please ask me once more.");
       return { say: `Opened ${basename(dir)}.` };
     },
   },
   'folder.create': {
     async run(a: { name: string; where: Where }) {
       const name = a.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim();
-      if (!name || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) throw new ToolError("Windows won't take that name.");
+      if (!name || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) throw new ToolError("Windows doesn't allow that name. What else shall we call it?");
       const dir = join(app.getPath(a.where), name);
       try {
         await mkdir(dir);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw new ToolError("Couldn't make that folder.");
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw new ToolError("I couldn't make that folder there. Try another place, like your Desktop.");
         await shell.openPath(dir);
         return { say: `${name} is already there. Opened it.` };
       }

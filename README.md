@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="screenshots/stick.png" alt="Stick, a small stickman, next to speech balloons that show what he is doing" width="720" />
+<img src="site/stick.png" alt="Stick, a small stickman, next to speech balloons that show what he is doing" width="720" />
 
 # Stickman
 
@@ -16,7 +16,7 @@ You talk to him or type. He opens the app, clicks the buttons, writes the text, 
 
 It is like OpenAI's Skydive, but free, open, and yours to change. You bring your own AI key, or you run the AI on your own PC. The app calls him **Stick**.
 
-It is an early version made by one person. It works, and it also gets things wrong. Start with small things.
+It is a free beta made by one person. It works, and it also gets things wrong. Start with small things.
 
 ## What he can do
 
@@ -24,14 +24,21 @@ It is an early version made by one person. It works, and it also gets things wro
 - Write and send a message, for example on WhatsApp
 - Write an email and open it in Gmail, ready for you to send
 - Find a file by what is written in it
+- Sort a messy folder like Downloads into Pictures, Documents and so on, and put it all back if you don't like it
 - Look something up on the web and tell you the answer
 - Show you where a setting is
 - Make a small game or program, and change it later
+- Show you how: he marks the button, you click it, he goes on to the next one
+- Explain a page with numbered marks on the real things while he talks
 - Play music and videos, set timers, take notes, dim the screen
 - Do something every day at a set time, while he is running
 - Turn smart lights and plugs on and off at home ([how](docs/DEVICES.md))
+- Take orders from your phone, with the screen of the PC on it ([how](docs/PHONE.md))
 - Take orders from a Samsung watch ([how](docs/WATCH.md))
-- Remember what you corrected
+- Say "brief me": what is on today, what finished or failed, and new downloads. He cannot read your calendar or mail
+- Answer small things at once, without AI and without internet: sums, units, Windows keys, capitals, jokes
+- Offer the next step: two small buttons under his answer, like "And then?" and "Do it for me"
+- Remember what you corrected, and get to know you: one small question a day at most, and you can turn it off
 
 Things you can try:
 
@@ -40,6 +47,8 @@ Things you can try:
 > "Text Mom on WhatsApp that I'll be late."
 >
 > "Where do I change my wallpaper? Show me."
+>
+> "Sort my downloads." Then: "Undo the sort."
 >
 > "Every weekday at 9, open Spotify."
 
@@ -50,31 +59,50 @@ Things you can try:
 - Do anything that needs administrator rights
 - Work well in games, or in apps that draw their own buttons
 - Control windows that were opened as administrator
-- Work without an AI. He needs a key, or a PC that can run one.
+- Do real tasks without an AI. For those he needs a key, or a PC that can run one. Opening apps, timers and small questions work without.
 
 ## What is still missing
 
 - **He makes mistakes.** In our last test, 4 of 5 tasks worked the first time. We have not tested hundreds of tasks yet.
 - **He can be slow.** Simple things take a second or two. Working inside an app took about 16 seconds in our test. When the free AI is busy, it can take longer.
 - **Free AI keys run out.** They have a daily limit. You can add more than one key, and he shares the work between them.
-- **Windows shows a warning when you install him.** Removing it costs money for a certificate.
-- **No automatic updates.** You download the new version yourself.
+- **Windows shows a warning when you install him**, because he is not signed yet. With Smart App Control on, Windows blocks him completely.
+- **No automatic updates**, and he does not tell you about new versions. Look at [Releases](https://github.com/ronaksarda/stickman/releases) now and then.
 - **Not tested** with several screens or with a screen reader.
-- **"Hey couch"** wakes him up without a click, but he misses it when you say it fast. It is off until you turn it on. (Couch was his first name.)
+- **"Hey stick"** wakes him up without a click, but he can miss it when you say it fast. It is off until you turn it on.
 
 ## Try it
 
-1. Download `Stick-Setup.exe` from [Releases](https://github.com/ronaksarda/stickman/releases) and open it. Windows warns you: click **More info**, then **Run anyway**.
-2. Give him an AI. The easiest way is a free [Gemini key](https://aistudio.google.com/apikey). He opens a window for it the first time.
+You need Windows 10 or 11, and about 600 MB of space.
+
+1. Download `Stick-Setup.exe` from [Releases](https://github.com/ronaksarda/stickman/releases) and open it. [Windows warns you](#windows-warns-me).
+2. Give him an AI. The easiest way is a free [Gemini key](https://aistudio.google.com/apikey) from Google. He opens a window for it the first time, and shows you three things to try.
 3. Click the speech balloon next to him and type what you want.
 
 **Where do the keys go?** Right-click his icon near the clock, then **AI keys and setup...**. Every key has a link to get one. Paste it and press **Save keys**. They stay on your PC. Everyone uses their own keys.
 
-**Want more?** These keys are optional, and all have a free plan:
+### What a free key costs
+
+Nothing. These were the free limits in December 2026. The companies change them.
+
+| Key | Free limit | About |
+| --- | --- | --- |
+| Gemini | About 500 requests a day for each of two quick models | A question is 1 request. A task inside an app is one for every step, often 5 to 20 |
+| Groq | About 100 requests a day | |
+| OpenRouter | 50 requests a day | |
+| ElevenLabs | 10,000 credits a month | About 330 short lines |
+| SerpApi | 250 searches a month | |
+| Browserbase | 1 browser hour | |
+
+When the free part is used up he says so, and goes on when it is back. A key costs money only if you turn on billing at that company.
+
+**Google's rules for the free Gemini key:** you must be 18, Google may use what you send to improve its products, and people there may read it. In the EU, the UK and Switzerland, Google asks apps to use its paid plan. [Read the terms](https://aistudio.google.com/docs/terms).
+
+**Want more?** These keys are optional:
 
 | Add a key from | And you get |
 | --- | --- |
-| [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) | Talking to him, and his voice |
+| [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) | A second pair of ears, and a spare voice. You don't need it: the Gemini key already lets him hear you and talk to you |
 | [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/settings/keys) | A second AI for when the first one is full |
 | [SerpApi](https://serpapi.com/manage-api-key) | Searching the web and YouTube |
 | [Browserbase](https://www.browserbase.com/settings) | Reading web pages for you |
@@ -91,6 +119,33 @@ You can turn that off with **Full control**. Then he just does it. Even then he 
 
 **Your data:** we have no server and we get nothing. What you ask goes to the AI you picked. Free AI plans may use it to improve their AI. [The full list](docs/PRIVACY.md).
 
+## Windows warns me
+
+"Windows protected your PC" appears because nobody has paid for a certificate for him yet. It does not mean that Windows found something bad.
+
+- **Your browser stops the download:** choose **Keep**.
+- **The blue window:** click **More info**, then **Run anyway**.
+- **"Smart App Control blocked this app":** there is no way around it for a single app. Please don't turn that protection off for him. Wait for a signed version.
+
+Do you want to check the file first? Every release has a `SHA256.txt`. This must show the same letters and numbers:
+
+```powershell
+Get-FileHash .\Stick-Setup.exe
+```
+
+## Something is wrong
+
+Right-click his icon near the clock, then **Report a problem...**. It opens an empty report on GitHub, for which you need a free account there. Nothing is sent by itself. Everyone can read a report, so leave out names, messages and keys. For a security problem see [SECURITY.md](SECURITY.md).
+
+## Remove him
+
+1. In his menu, under **More settings**, turn off **Start with Windows** if you turned it on, then choose **Quit**.
+2. Open the Windows settings, **Apps**, **Installed apps**, **Stick**, **Uninstall**.
+3. Your keys and all he learned stay in one folder, in case you come back. To delete them too, press `Win` + `R`, type `%APPDATA%`, press Enter, and delete the folder `couch`.
+4. Windows also leaves a copy of the installer behind, about 170 MB. Press `Win` + `R`, type `%LOCALAPPDATA%`, press Enter, and delete the folder `couch-updater`.
+
+What he made for you stays yours: look in the folders `Stick` and `Stick projects` in Documents, and `Stick` in Downloads. The keys themselves still work until you delete them on the website where you made them.
+
 ## Change him
 
 The code is yours to use, change and share. You need Windows and [Node.js](https://nodejs.org) 22 or newer.
@@ -102,8 +157,8 @@ npm ci
 npm start
 ```
 
-New to code? [learn.md](learn.md) explains the project from zero. Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md). What comes next is in [the plan](docs/PRODUCTION_PLAN.md).
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Free for everyone, also for business.
+[MIT](LICENSE). Free for everyone, also for business. The parts he is built from keep their own licenses, which come with the app.

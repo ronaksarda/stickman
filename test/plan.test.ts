@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrainError, buildPrompt, newestGemma, parseJson, plan, setProvider, validatePlan } from '../electron/gemma';
-import { asksForScreen, judgeStep, onlyLooks, parsePick, parseQuickPower } from '../electron/policy';
-import { judgeTone, smallTalk } from '../electron/persona';
+import { splitPoint, BrainError, buildPrompt, parseJson, plan, setProvider, validatePlan } from '../electron/gemma';
+import { asksForScreen, goesOn, isHowTo, judgeStep, onlyLooks, savesThat, toAgent, parsePick, parseQuickPower, type Step } from '../electron/policy';
+import { banks, every } from '../electron/lines';
+import { judgeTone, line, smallTalk } from '../electron/persona';
 import { resolveDevice, SIM_DEVICES } from '../electron/devices/registry';
 
 const ok = (raw: unknown, last = 0) => validatePlan(raw, last).ok;
 
 describe('plan validation', () => {
-  it('accepts the PRD example', () => {
+  it('accepts a plain example', () => {
     const r = validatePlan(
       { steps: [{ tool: 'file.search', args: { keywords: ['lease'], extensions: ['pdf'], modifiedAfter: '2026-09-01', modifiedBefore: null, nameHints: [], folderHint: 'Downloads' } }], clarify: null, reply: 'Ugh, fine.' },
       0,
@@ -93,11 +94,6 @@ describe('prompt', () => {
     expect(pos).toBeGreaterThan(start);
     expect(pos).toBeLessThan(end);
     expect(user.indexOf('Request: open the second one')).toBeGreaterThan(end);
-  });
-
-  it('picks the newest instruction-tuned Gemma on the Gemini API', () => {
-    expect(newestGemma(['gemma-3-27b-it', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it', 'gemini-2.5-flash', 'gemma-3n-e4b-it'])).toBe('gemma-4-31b-it');
-    expect(newestGemma(['gemini-2.5-flash'])).toBeNull();
   });
 });
 
@@ -226,9 +222,11 @@ describe('cloud brain retries', () => {
     const f = vi.fn(async () => new Response('{}', { status: 500 }));
     vi.stubGlobal('fetch', f);
     await expect(plan({ text: 'hi' })).rejects.toMatchObject({ problem: 'http' });
-    expect(f).toHaveBeenCalledTimes(5);
+    // Under load a second model joins in, with its own five tries.
+    expect(f.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(f.mock.calls.length).toBeLessThanOrEqual(10);
     setProvider('ollama');
-  });
+  }, 20_000); // it really waits between the tries
 });
 
 describe('answered without the brain', () => {
@@ -249,6 +247,66 @@ describe('answered without the brain', () => {
 });
 
 describe('screen reading', () => {
+  it('finding a file is not the end when they want something from it', () => {
+    const found: Step[] = [{ tool: 'file.search', args: { keywords: ['x'] } }];
+    const after = (q: string) => toAgent(found, q).map((s) => s.tool).join();
+    for (const q of ['summarise trip.txt on my desktop', 'what does my lease say about pets', "what's in notes.txt"]) expect(after(q), q).toBe('file.search,file.read');
+    for (const q of ['how much did I spend at Metro in expenses.csv', 'make my pancake recipe nice with big letters', 'change beans to 3 in the invoice']) expect(after(q), q).toBe('agent.do');
+    for (const q of ['find my resume', 'where did my photos go', 'show me the invoice from March']) expect(after(q), q).toBe('file.search');
+  });
+
+  it('somebody who is worried about what they see gets a look, not a plan', () => {
+    for (const q of ['there is something red on my computer, it says i have to call a number, what do i do', 'oh dear there is something red on my computer and it says I have viruses and I must telephone them, what is this, is it bad?', 'a window popped up on my screen, what is it', 'it says my pc is infected']) expect(onlyLooks(q), q).toBe(true);
+    for (const q of ['there are too many files on my computer, what can I delete', 'Mom says call her', 'play the song that came up', 'is there a photo of Dad on my pc?', 'remind me to call Dad']) expect(onlyLooks(q), q).toBe(false);
+  });
+
+  it('a question about the thing in front of you looks at the screen, a task or a general question does not', () => {
+    for (const q of ['what do I click here?', 'where do I click', 'how do I export this here', 'which button saves it', 'what does this icon do', 'what is this chart about', 'how do I crop in this app', 'hey stick, what should I press next']) expect(onlyLooks(q), q).toBe(true);
+    for (const q of ['where do I change my wallpaper? Show me.', 'what is the weather here', 'how do I get a visa', 'click the button', 'what is this song', 'which button saves it and click it', 'how do I use ffmpeg', 'open this app']) expect(asksForScreen(q), q).toBe(false);
+  });
+
+  it('pointing with words is enough, in Hindi too; the world is not on the screen', () => {
+    for (const q of ["what's this", 'explain this', 'translate this', 'summarize this page', 'how do I do this', 'how do I fix this error?', "I'm stuck", 'what am I doing wrong here', 'where is the export button', 'help me with this', 'yeh kya hai', 'yeh kya likha hai?', 'iska matlab kya hai', 'यह क्या है', 'hey stick, what does this mean', 'why is nothing coming out of my printer?', "why won't this page load", "what's on my screen right now"]) expect(onlyLooks(q), q).toBe(true);
+    for (const q of ['the screen is broken', 'who won the match on screen yesterday', 'what is the capital of France', 'what is this week looking like', 'what is this song', 'explain this and email it to Mom', 'is it raining', 'this is great', 'summarize the news', 'why is the sky blue']) expect(onlyLooks(q), q).toBe(false);
+  });
+
+  it('a question how to do something never deletes or changes anything', () => {
+    const del = [{ tool: 'file.search' as const, args: {} }, { tool: 'file.delete' as const, args: { ref: '$prev' } }];
+    for (const q of ['How do I get rid of that file?', 'ok, how can I delete this', 'ab isko kaise theek karun', 'how to clean up my downloads']) {
+      expect(isHowTo(q), q).toBe(true);
+      expect(toAgent(del, q).map((x) => x.tool), q).toEqual(['screen.look']);
+    }
+    for (const q of ['delete that file', 'find out how to bake bread and save it', 'how is the weather']) expect(isHowTo(q), q).toBe(false);
+    expect(toAgent(del, 'delete the beach video')).toEqual(del);
+  });
+
+  it('"and then?" and "save that" need no plan', () => {
+    for (const q of ['and then?', 'okay, what next?', 'now what', 'how do I fix it?']) expect(goesOn(q), q).toBe(true);
+    for (const q of ['then open Chrome', 'what is next week', 'and then send it']) expect(goesOn(q), q).toBe(false);
+    for (const q of ['save that on my desktop', 'Save that to a file on my desktop', 'put this in a pdf']) expect(savesThat(q), q).toBe(true);
+    for (const q of ['save the garden list', 'save that contact', 'put it on mute']) expect(savesThat(q), q).toBe(false);
+    for (const q of ['Where do I click to cancel?', 'where do I click to export']) expect(onlyLooks(q), q).toBe(true);
+    expect(splitPoint('Export, top right. [73, 972]')).toEqual({ text: 'Export, top right.', at: { x: 972, y: 73 } });
+  });
+
+  it('the place to point at is taken out of the answer', () => {
+    expect(splitPoint('Press Export, top right. [POINT 40,910]')).toEqual({ text: 'Press Export, top right.', at: { x: 910, y: 40 } });
+    expect(splitPoint('It is a chart.')).toEqual({ text: 'It is a chart.', at: null });
+    expect(splitPoint('There. [POINT 40,4000]')).toEqual({ text: 'There.', at: null });
+    expect(splitPoint('There. [POINT none]').text).toBe('There.');
+    expect(splitPoint('Click Resize. [POINT 40,910] [MORE]')).toEqual({ text: 'Click Resize.', at: { x: 910, y: 40 }, more: true });
+    expect(splitPoint('Click Resize. [40, 910] [MORE]')).toEqual({ text: 'Click Resize.', at: { x: 910, y: 40 }, more: true });
+    const page = splitPoint('- The search bar is on top [POINT 40,500 Search bar]. Below it are your letters. [POINT 400,500 "Inbox"] This opens a new one. [POINT 90,2000 Off] Write here. [POINT 90,60: Write <b>a very long name</b>] Ask me more.');
+    expect(page.marks).toEqual([
+      { x: 500, y: 40, label: 'Search bar', say: 'The search bar is on top.' },
+      { x: 500, y: 400, label: 'Inbox', say: 'Below it are your letters.' },
+      { x: 60, y: 90, label: 'Write <b>a very long nam', say: 'This opens a new one. Write here. Ask me more.' },
+    ]);
+    expect(page.text).not.toContain('POINT');
+    const six = splitPoint([1, 2, 3, 4, 5, 6].map((n) => `Thing ${n}. [POINT ${n}00,500 T${n}]`).join(' ')).marks!;
+    expect([six.length, six[4].say]).toEqual([5, 'Thing 5. Thing 6.']);
+  });
+
   it('runs without a sheet only when the user asked about the screen in words', () => {
     const step = { tool: 'screen.look' as const, args: { question: 'summarize' } };
     expect(asksForScreen('summarize my screen')).toBe(true);
@@ -257,7 +315,7 @@ describe('screen reading', () => {
     for (const q of ['summarize my screen', 'what does this error mean, what is this error']) expect(onlyLooks(q), q).toBe(true);
     for (const q of ['close the popup on my screen', 'read this and email it to mom', 'click the blue button on the screen', 'explain this error and fix it']) expect(onlyLooks(q), q).toBe(false);
     expect(judgeStep(step, { userText: 'read my screen' }).mode).toBe('auto');
-    expect(judgeStep(step, { userText: 'help me with this' }).mode).toBe('confirm');
+    expect(judgeStep(step, { userText: 'tidy up later' }).mode).toBe('confirm');
   });
 });
 
@@ -281,4 +339,23 @@ describe('assistant upgrade planner & memoryGraph', () => {
     const p = buildPrompt({ text: 'text Mom', memoryGraph: ['Mom uses WhatsApp Web'] });
     expect(p.user).toContain('Mom uses WhatsApp Web');
   });
+});
+
+it('his ready-made lines are short, and nobody gets shouted at', () => {
+  for (const [kind, list] of Object.entries(banks)) {
+    for (const l of (list as readonly (string | readonly [unknown, string])[]).flatMap((p) => every(typeof p === 'string' ? p : p[1]))) {
+      expect(l.split(' ').length, l).toBeLessThanOrEqual(15);
+      expect(l, l).toMatch(/[.!?]$/);
+      expect(l, l).not.toMatch(/[{}|]|[!?.]\.|naturally|patience|here I am/i);
+      if (kind !== 'grabbed' && kind !== 'dropped') expect(l, l).not.toMatch(/!|rude/); // only while you play with him
+    }
+  }
+});
+
+it('thrown a hundred times he says a hundred different things', () => {
+  const lines = Array.from({ length: 100 }, (_, i) => line('dropped', { throws: i + 1, hour: 14, day: 3, fast: i % 3 === 0 }));
+  expect(new Set(lines).size).toBeGreaterThanOrEqual(93);
+  expect(lines.join()).not.toMatch(/<|undefined/);
+  const done = Array.from({ length: 20 }, () => line('done'));
+  for (let i = 1; i < done.length; i++) expect(done[i]).not.toBe(done[i - 1]);
 });

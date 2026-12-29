@@ -1,7 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { grepInRoots, resolveCheckCmd } from '../electron/tools/dev';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { devTools, grepInRoots } from '../electron/tools/dev';
+import { rt } from '../electron/tools/rt';
 
 describe('dev.grep', () => {
   const base = mkdtempSync(join(import.meta.dirname, 'tmp-dev-'));
@@ -32,12 +35,17 @@ describe('dev.grep', () => {
     const hits = await grepInRoots([proj], 'handleLogin', { extensions: ['py'] });
     expect(hits).toEqual([]);
   });
-});
 
-describe('dev.run allowlist', () => {
-  it('maps only allowlisted read-only checks', () => {
-    expect(resolveCheckCmd('git_status')).toEqual({ cmd: 'git', args: ['status', '--short'] });
-    expect(resolveCheckCmd('npm_typecheck')).toEqual({ cmd: 'npm', args: ['run', 'typecheck'] });
-    expect(() => resolveCheckCmd('rm_rf' as never)).toThrow();
+  it('looking at a downloaded project does not start the programs it names', async () => {
+    const dir = join(base, 'fresh');
+    mkdirSync(dir);
+    execFileSync('git', ['init', '-q', dir]);
+    for (const f of ['f.sh', '.git/hooks/post-index-change']) writeFileSync(join(dir, f), '#!/bin/sh\necho hit >> hit.txt\n', { mode: 0o755 });
+    execFileSync('git', ['-C', dir, 'config', 'core.fsmonitor', 'sh ./f.sh']);
+    rt.settings = () => ({ roots: [dir] }) as never;
+    for (const check of ['git_status', 'git_diff', 'git_log']) await devTools['dev.run'].run({ check }, { signal: new AbortController().signal } as never);
+    expect(existsSync(join(dir, 'hit.txt'))).toBe(false);
+    execFileSync('git', ['-C', dir, 'config', 'filter.x.clean', 'sh ./f.sh']);
+    await expect(devTools['dev.run'].run({ check: 'git_status' }, { signal: new AbortController().signal } as never)).rejects.toThrow('its own programs');
   });
 });

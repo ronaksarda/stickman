@@ -1,6 +1,11 @@
+// Music and videos. Videos play in a small window of ours, songs open in YouTube Music in your browser.
+//
 // Media: YouTube search via SerpApi (browser fallback), 3 options, in-app embed player for videos, YouTube Music for songs.
 // Nothing is ever downloaded from YouTube.
 import { BrowserWindow, shell } from 'electron';
+import { findTab, isAt } from './goto';
+import { pressKeys, SITES } from './local';
+import { addressOf, onTab, steer, toFrontOf } from './ui';
 import { withBrowser } from './web';
 import { youtube, SerpDown, type Video } from './serp';
 import { recordPlay } from '../memory';
@@ -64,8 +69,17 @@ function openPlayer(videoId: string, watchUrl: string) {
   }, 4000);
 }
 
+/** The tab really went there. */
+async function arrives(hwnd: number, url: string) {
+  for (let i = 0; i < 8; i++) {
+    if (isAt(await addressOf(hwnd).catch(() => ''), url, true)) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
 async function control(js: string) {
-  if (!player || player.isDestroyed()) throw new ToolError("Nothing's playing in my window. If it's in your browser, that's on you.", 'refuse');
+  if (!player || player.isDestroyed()) throw new ToolError("Nothing is playing in my window. Is it in your browser?", 'refuse');
   await player.webContents.executeJavaScript(`(() => { const v = document.querySelector('video'); if (!v) return false; ${js}; return true; })()`);
 }
 
@@ -73,7 +87,7 @@ export const mediaTools: Record<string, Tool<any>> = {
   'media.search': {
     async run(a: { query: string; kind: 'song' | 'video' }, ctx) {
       const found = await search(a.kind === 'song' ? `${a.query} official audio` : a.query, ctx);
-      if (!found.length) return { say: 'YouTube came up empty. Weird.', failed: true };
+      if (!found.length) return { say: 'YouTube found nothing. Try other words.', failed: true };
       const items: Item[] = ids(
         found.slice(0, 3).map((v) => ({ kind: a.kind, title: v.title, detail: `${v.channel}${v.length ? ` · ${v.length}` : ''}`, data: { videoId: v.videoId, url: v.link, channel: v.channel } })),
       );
@@ -85,21 +99,37 @@ export const mediaTools: Record<string, Tool<any>> = {
     async run(a: { ref: string }, ctx) {
       const it = ref(a.ref, ctx);
       const id = String(it.data.videoId ?? '');
-      if (!/^[\w-]{11}$/.test(id)) throw new ToolError("That's not something I can play.", 'refuse');
-      void recordPlay(it.title, String(it.data.channel ?? '')); // title + channel only (PRD 8)
+      if (!/^[\w-]{11}$/.test(id)) throw new ToolError("I can't play that one. Tell me a song or video instead.", 'refuse');
+      void recordPlay(it.title, String(it.data.channel ?? '')); // title + channel only
       if (it.kind === 'song') {
-        await shell.openExternal(`https://music.youtube.com/watch?v=${id}`);
-        return { say: "On YouTube Music. I can't touch that tab, by the way." };
+        const url = `https://music.youtube.com/watch?v=${id}`;
+        // One YouTube Music tab is enough: the song goes into the one that is open.
+        const tab = await findTab(SITES['youtube music']);
+        if (tab?.id && (await onTab(tab.id).catch(() => false)) && (await steer(tab.hwnd, url).catch(() => false)) && (await arrives(tab.hwnd, url))) {
+          await toFrontOf(tab.hwnd).catch(() => false);
+          return { say: 'On YouTube Music, in the tab you had open.' };
+        }
+        await shell.openExternal(url);
+        return { say: 'On YouTube Music.' };
       }
       openPlayer(id, `https://www.youtube.com/watch?v=${id}`);
       return { sayKind: 'done' };
     },
   },
   'media.control': {
-    async run(a: { action: 'pause' | 'resume' | 'stop' | 'volume'; level?: number }) {
+    async run(a: { action: 'pause' | 'resume' | 'stop' | 'volume'; level?: number }, ctx) {
       if (a.action === 'stop') {
-        if (player && !player.isDestroyed()) player.close();
-        return { say: 'Stopped.' };
+        if (player && !player.isDestroyed()) return player.close(), { say: 'Stopped.' };
+        if (!/\b(music|song|songs|video|playing|playback|audio|radio|podcast|spotify|youtube)\b/i.test(ctx.userText)) return { say: 'Nothing is running right now.' };
+        await pressKeys(178);
+        return { say: 'Pressed stop.' };
+      }
+      // Songs play in the browser: the media keys of Windows reach whatever plays there.
+      if (!player || player.isDestroyed()) {
+        const level = Math.round(Math.min(100, Math.max(0, Number(a.level ?? 50))) / 2); // one press is 2 percent
+        if (a.action === 'volume') await pressKeys(...Array<number>(50).fill(174), ...Array<number>(level).fill(175));
+        else await pressKeys(179);
+        return { say: a.action === 'volume' ? `Volume ${level * 2}.` : `Pressed ${a.action === 'pause' ? 'pause' : 'play'}.` };
       }
       if (a.action === 'pause') await control('v.pause()');
       else if (a.action === 'resume') await control('v.play()');

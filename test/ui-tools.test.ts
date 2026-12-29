@@ -1,20 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normToDip, parseKeys } from '../electron/tools/ui-math';
-
-describe('ui coordinate mapping', () => {
-  const display = { bounds: { x: 1920, y: 0 }, size: { width: 1280, height: 720 } };
-
-  it('maps 0-1000 [y, x] point to global DIPs on secondary display', () => {
-    expect(normToDip({ y: 500, x: 500 }, display)).toEqual({ x: 2560, y: 360 });
-    expect(normToDip({ y: 0, x: 0 }, display)).toEqual({ x: 1920, y: 0 });
-    expect(normToDip({ y: 1000, x: 1000 }, display)).toEqual({ x: 3200, y: 720 });
-  });
-
-  it('maps [ymin, xmin, ymax, xmax] bounding box center to global DIPs and clamps', () => {
-    expect(normToDip({ box: [200, 100, 400, 300] }, { bounds: { x: 0, y: 0 }, size: { width: 1000, height: 1000 } })).toEqual({ x: 200, y: 300 });
-    expect(normToDip({ y: -50, x: 1500 }, { bounds: { x: 0, y: 0 }, size: { width: 1000, height: 1000 } })).toEqual({ x: 1000, y: 0 });
-  });
-});
+import { parseKeys, pointedAt, sameLook } from '../electron/tools/ui-math';
 
 describe('ui key parser', () => {
   it('parses valid shortcuts and keys', () => {
@@ -29,5 +14,35 @@ describe('ui key parser', () => {
     expect(() => parseKeys('')).toThrow();
     expect(() => parseKeys('Ctrl+NotAKey')).toThrow();
     expect(() => parseKeys('Ctrl+; rm -rf')).toThrow();
+  });
+});
+
+describe('did their click change the screen', () => {
+  const pic = (from: number, n: number) => Buffer.from([...Array(96 * 54)].flatMap((_, i) => (i >= from && i < from + n ? [0, 0, 0, 255] : [250, 250, 250, 255])));
+  it('a cursor or the clock is no change, a menu is', () => {
+    expect(sameLook(pic(0, 0), pic(500, 8))).toBe(true);
+    expect(sameLook(pic(0, 0), pic(500, 60))).toBe(false);
+    expect(sameLook(pic(0, 0), Buffer.alloc(8))).toBe(false);
+  });
+});
+
+describe('what the mouse meant', () => {
+  const way = [{ x: 0, y: 0 }, { x: 200, y: 100 }, { x: 400, y: 300 }];
+  const circle = [...Array(12)].map((_, k) => ({ x: 500 + 80 * Math.cos(k * 0.55), y: 400 + 50 * Math.sin(k * 0.55) }));
+
+  it('a move ends on the thing', () => expect(pointedAt(way)).toEqual({ x: 400, y: 300, width: 0, height: 0 }));
+  it('a circle is an area, also with the way to it and after it', () => {
+    const r = pointedAt([...way, ...circle, { x: 590, y: 470 }])!;
+    expect(r.x).toBeGreaterThan(415);
+    expect(r.width).toBeGreaterThan(140);
+    expect(r.width).toBeLessThan(175);
+  });
+  it('there and back, or a small shake, is no circle', () => {
+    expect(pointedAt([...way, ...[...way].reverse()])).toMatchObject({ x: 0, y: 0, width: 0 });
+    expect(pointedAt(circle.map((p) => ({ x: p.x / 10, y: p.y / 10 })))!.width).toBe(0);
+  });
+  it('over his own window it means nothing', () => {
+    expect(pointedAt([...way, null])).toBeNull();
+    expect(pointedAt([])).toBeNull();
   });
 });

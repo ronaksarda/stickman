@@ -4,12 +4,12 @@ Made for a Galaxy Watch 7. You don't install anything on the watch. It opens a s
 
 ## Set it up once
 
-1. Right-click the Stick icon near the clock on your PC and choose **Connect a watch...**. He shows you the address to open.
+1. Right-click the Stick icon near the clock on your PC and choose **More settings**, **Connect a watch...**. He shows you the address to open.
 2. Windows asks if Stick may use the network. Allow it. If you say no, the watch can't reach the PC.
 3. On the watch, open **Samsung Internet** and go to that address. It looks like `http://192.168.1.20:8787`.
 4. The PC shows a code of 4 digits. Type it on the watch. The watch remembers it. Bookmark the page.
 
-To stop it, right-click the icon again and choose **Turn the watch off**.
+To stop it, right-click the icon again and choose **More settings**, **Disconnect phone and watch**.
 
 ## Use it
 
@@ -35,4 +35,4 @@ The watch is only the remote. Your PC does the work, shows the answer and says i
 
 - Full control does not count for the watch. He always asks there.
 - The first page (`:8787`) is not encrypted. Use it only on a Wi-Fi you trust.
-- Talk needs an ElevenLabs key on the PC. Your voice goes from the watch to your PC, and from there to ElevenLabs.
+- Talk needs an ElevenLabs, Groq or Gemini key on the PC. Your voice goes from the watch to your PC, and from there to that service.

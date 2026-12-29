@@ -49,6 +49,12 @@ export async function webSearch(query: string, signal?: AbortSignal): Promise<{ 
   return { facts: [...box, ...hits.map((h) => `${h.title} (${h.link}): ${h.snippet}`)].join('\n'), hits };
 }
 
+/** "12°C, light rain", from Google's own weather box. Null when it shows none. */
+export async function weather(city: string, signal?: AbortSignal): Promise<string | null> {
+  const box = (await call({ engine: 'google', q: `weather ${city}` }, signal)).answer_box as Record<string, unknown> | undefined;
+  return box?.type === 'weather_result' && box.temperature && box.weather ? `${String(box.temperature)}°${String(box.unit ?? '').charAt(0)}, ${String(box.weather).toLowerCase()}` : null;
+}
+
 export type Video = { title: string; link: string; videoId: string; channel: string; length: string };
 
 /** YouTube engine: `search_query`, results in `video_results` (channel.name, length). */

@@ -1,3 +1,5 @@
+// Free AI keys have small limits. With several keys he counts what he used and asks the one with the most left.
+//
 // Which cloud AI gets the next request. Every free key has small limits, so the load is shared and a limit is never run into on
 // purpose: he counts what he sent, and picks the one with the most left. No Electron imports.
 
@@ -13,7 +15,8 @@ const CAPS: Record<Via, { rpm: number; rpd: number; tpm: number }> = {
   openrouter: { rpm: 18, rpd: 45, tpm: 1_000_000 }, // one budget for all free models together
   own: { rpm: 60, rpd: 100_000, tpm: 1_000_000 },
 };
-const QUICK = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-4-helium'];
+// Best first. The two Lites take 500 a day, the next ones 20, and the Gemmas are slow but there when the rest is used up.
+const QUICK = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-4-helium', 'gemini-3-flash-preview', 'gemini-3.6-flash', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it'];
 const CODERS = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
 const EDITORS = ['gemini-3.5-flash-lite', 'gemini-4-helium', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
 
@@ -50,7 +53,7 @@ export function use(l: Lane, tokens: number, now = Date.now()): () => void {
 
 /** Milliseconds until this one may be asked again. 0 = now. */
 export function waitFor(l: Lane, tokens: number, now = Date.now()): number {
-  const cap = CAPS[l.via];
+  const cap = l.via === 'gemini' && !/lite|gemma/.test(l.model) ? { ...CAPS.gemini, rpd: 19 } : CAPS[l.via];
   const mine = sent.filter((s) => s.budget === budget(l) && now - s.at < 86_400_000);
   const minute = mine.filter((s) => now - s.at < 60_000);
   let wait = Math.max(0, (shut.get(l.id) ?? 0) - now, (shut.get(budget(l)) ?? 0) - now);

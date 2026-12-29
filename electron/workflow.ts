@@ -1,25 +1,41 @@
-// Mastra workflow `couch-request`: listen, stall, plan, check, then up to 4 slots of
+// One request from start to end. Think of a form that moves from desk to desk:
+//   listen -> plan (the AI writes steps) -> check (policy.ts) -> ask you -> do it -> let you pick -> answer -> remember
+// The form is "S" below: your words, the steps, what was found, what he will say. Each desk returns a copy with its part filled in.
+//
+// But read request() near the end first. It is where your sentence comes in, and it answers many things without the AI.
+//
+// steps.ts runs the desks in order and can pause for minutes while it waits for your Yes.
+//
+// The row: listen, stall, plan, check, then up to 4 slots of
 // confirm (suspend) -> run -> pick (suspend), then respond, remember.
 // Slot 4 exists only for the follow-up a pick implies ("second" opens the second file).
-import { Mastra } from '@mastra/core/mastra';
-import { InMemoryStore } from '@mastra/core/storage';
-import { createStep, createWorkflow } from '@mastra/core/workflows';
+import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Run, type Result, type Step as Stage } from './steps';
 import { z } from 'zod';
 import * as drive from './drive';
 import { BrainError, getProvider, plan, TAG_SIZES, ollamaTag } from './gemma';
-import { profileSummary, recallGraph, recordHabit, rememberEdge } from './memory';
+import { asksBrief, briefMe, forgetBrief, loadBrief, note } from './brief';
+import { aboutUser, profileSummary, recallGraph, recordHabit, rememberEdge } from './memory';
 import { learnFrom, recall } from './learn';
 import { people } from './people';
 import { pushWatchEvent } from './watch';
 import { captureError, requestTrace, span, type TraceRef } from './trace';
+import { known } from './known';
 import { isEcho, judgeTone, line, smallTalk, type LineKind, type Tone } from './persona';
-import { addOpen, appJob, FOR_LATER, onlyLooks, RETRY_AS_AGENT, parseQuickPower, quickSteps, catalog, createConfirm, isRef, judgeStep, parsePick, routeDim, takeConfirm, toAgent, type Step } from './policy';
+import { givenByUser, hide } from './private';
+import { anyCloudKey } from './lanes';
+import { invented, onlyAsks } from './agent';
+import { COUNTS, THEIRS, missing, addOpen, appJob, FOR_LATER, goesOn, isHowTo, onlyLooks, savesThat, RETRY_AS_AGENT, parseQuickPower, quickSteps, catalog, createConfirm, isRef, judgeStep, parsePick, routeDim, takeConfirm, toAgent, type Step } from './policy';
 import { listDevices, resolveDevice } from './devices/registry';
 import { kindOf, noDeviceLine } from './tools/devices';
 import { tools } from './tools';
 import { lastProject } from './tools/code';
+import { listSchedules } from './tools/schedule';
 import { knowsApp, siteUrl } from './tools/local';
+import { dropProp, withProp } from './props';
 import { rt, ToolError, type ConfirmInfo, type Ctx as ToolCtx, type Item, type Outcome } from './tools/rt';
 import { isNoise } from './voice';
 
@@ -32,9 +48,13 @@ export interface UI {
   /** show = put it on the screen. Otherwise it only lands in the chat. */
   cards(items: Item[], picking: boolean, show: boolean): void;
   card(title: string, body: string, show?: boolean): void;
-  confirm(id: string, info: { action: string; source: string; dest: string; size: string; image?: string }): void;
+  confirm(id: string, info: { action: string; source: string; dest: string; size: string; image?: string; why?: string }): void;
   closeConfirm(): void;
   showTarget(t: drive.Target): void;
+  /** He is done with this: the two small buttons that fit. */
+  chips(tool: string, text: string): void;
+  /** "Right" or "Not right" about his last job. */
+  rated(ok: boolean): void;
   /** A habit crossed 3 uses on 2+ days: offer the last T0/T1 step as a tray shortcut. Never run it automatically. */
   offerShortcut(step: Step): void;
 }
@@ -43,43 +63,74 @@ const SLOTS = 4;
 const PICK_MS = 60_000;
 const CONFIRM_MS = 60_000;
 
-const State = z.object({
-  requestId: z.string(),
-  text: z.string(),
-  stalled: z.boolean(),
-  steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) })),
-  modes: z.array(z.string()),
-  reply: z.string(),
-  lines: z.array(z.string()),
-  kind: z.string().nullable(), // line bank for the final line when no explicit line
-  stop: z.boolean(),
-  failed: z.boolean(),
-  items: z.array(z.any()),
-  prev: z.any(),
-  chosen: z.boolean(),
-  preset: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) })).nullable(),
-  ran: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) })),
-});
-type S = z.infer<typeof State>;
+type RawStep = { tool: string; args: Record<string, unknown> };
+type S = {
+  requestId: string;
+  text: string;
+  stalled: boolean;
+  steps: RawStep[];
+  modes: string[];
+  reply: string;
+  /** The whole answer when he only says the start of it: "save that" means all of it. */
+  full?: string;
+  lines: string[];
+  kind: string | null; // line bank for the final line when no explicit line
+  stop: boolean;
+  failed: boolean;
+  said?: boolean; // told already, sentence by sentence
+  items: any[];
+  prev: any;
+  chosen: boolean;
+  preset: RawStep[] | null;
+  ran: RawStep[];
+};
 
+// The notes of this file. current = the request he is on. pending = he waits for your answer. turns = the last five things you said.
 let ui: UI;
 let lastResults: Item[] = [];
+let madeFile = false; // his last task may have made something
+let looked = false; // his last answer was about the screen
 export const lastItems = () => lastResults;
 const turns: { user: string; reply: string }[] = [];
+// Kept on this PC for a week, so "the same as yesterday" works after a restart. "Forget me" deletes it.
+const TurnFile = z.array(z.object({ at: z.number(), user: z.string(), reply: z.string() }));
+const turnFile = () => join(rt.userData, 'turns.json');
+let kept: z.infer<typeof TurnFile> = [];
+export function loadTurns() {
+  loadBrief();
+  try {
+    kept = TurnFile.parse(JSON.parse(readFileSync(turnFile(), 'utf8'))).filter((t) => Date.now() - t.at < 7 * 86_400_000);
+    for (const t of kept) turns.push({ user: `[${new Date(t.at).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}] ${t.user}`, reply: t.reply });
+  } catch {
+    // none yet
+  }
+}
+export const forgetTurns = () => void (turns.length = 0, kept = [], rmSync(turnFile(), { force: true }), forgetBrief());
+function addTurn(user: string, reply: string) {
+  turns.push({ user, reply });
+  if (turns.length > 5) turns.shift();
+  if (!rt.userData) return; // tests
+  [user, reply] = [hide(user), hide(reply)];
+  kept = [...kept, { at: Date.now(), user, reply: reply.slice(0, 600) }].slice(-5);
+  try {
+    writeFileSync(turnFile(), JSON.stringify(kept));
+  } catch {
+    // disk full: then only until the restart
+  }
+}
 const stallTimers = new Map<string, NodeJS.Timeout>();
 
-type Current = { requestId: string; abort: AbortController; trace: TraceRef | null; run: { resume: Function; cancel: () => Promise<void> } };
+type Current = { own: boolean; text: string; requestId: string; abort: AbortController; trace: TraceRef | null; run: Run<S> };
 let current: Current | null = null;
 type Pending = { kind: 'pick'; step: string; items: Item[]; timer: NodeJS.Timeout } | { kind: 'confirm'; step: string; timer: NodeJS.Timeout };
 let pending: Pending | null = null;
 let lastAsked = { text: '', at: 0 }; // the request a correction belongs to, for ten minutes
 const tone: Tone = { since: -Infinity };
-let seq = 0; // newest request wins, even while an older one is still being cancelled
 const signals = new Map<string, AbortSignal>(); // requestId -> that run's own cancel signal
 const sig = (requestId: string) => signals.get(requestId) ?? AbortSignal.abort();
 let sheetId = ''; // the confirm sheet on screen right now; taps on any older sheet are ignored
 
-const toolCtx = (s: S, signal: AbortSignal): ToolCtx => ({ requestId: s.requestId, userText: s.text, signal, prev: (s.prev as Item) ?? null, last: lastResults });
+const toolCtx = (s: S, signal: AbortSignal): ToolCtx => ({ requestId: s.requestId, userText: s.text, signal, prev: (s.prev as Item) ?? null, last: lastResults, earlier: turns.at(-1)?.reply, recent: /\b(same|again|yesterday|last time|earlier|before|like (?:that|the last)|instead|also|too|not|no)\b/i.test(s.text) ? turns.map((t) => `${t.user} => ${t.reply.slice(0, 300)}`).join('\n') : undefined });
 
 function targetFor(step: Step, ctx: ToolCtx): drive.Target | null {
   const t = tools[step.tool];
@@ -91,26 +142,40 @@ function targetFor(step: Step, ctx: ToolCtx): drive.Target | null {
 
 const brainLine = (e: BrainError): string =>
   ({
-    'not-installed': "My brain's offline. Install Ollama from ollama.com, then ask again.",
-    'not-running': "My brain's offline. Start Ollama and try again.",
-    'model-missing': `My brain isn't downloaded. Tray, Brain, Download (${TAG_SIZES[ollamaTag()] ?? 'a few GB'}).`,
-    oom: `Not enough memory for this brain.${e.hint ? ` Try GEMMA_MODEL=${e.hint}.` : ''}`,
-    timeout: 'Thought for a whole minute. Gave up.',
+    'not-installed': 'I need a free AI key to answer. Right-click me, then AI keys and setup.',
+    'not-running': 'My local AI is off. Start Ollama, or add a free key: right-click me, AI keys and setup.',
+    'model-missing': `My local AI is not downloaded yet (${TAG_SIZES[ollamaTag()] ?? 'a few GB'}). Right-click me, More settings, Brain, Download.`,
+    oom: `This PC has too little free memory for my local AI. ${e.hint ? `Set GEMMA_MODEL=${e.hint}, a smaller one.` : 'Close a few programs, then ask again.'}`,
+    timeout: 'The AI is slow right now. Please ask again in a minute.',
     cancelled: '',
-    'no-key': 'Cloud brain needs a Gemini key. Or switch back to local.',
-    'rate-limit': 'Cloud brain says slow down. Give it a minute.',
-    http: "My brain's acting up. Try again.",
+    'no-key': anyCloudKey() ? 'My AI key does not work. Right-click me, then AI keys and setup.' : 'That one takes an AI, and I have no key for one yet. It is free: right-click me, AI keys and setup. Opening apps, reminders and small questions work without.',
+    'rate-limit': e.hint && rt.watch() ? `My free AI is used up for today. Please ask me again after ${e.hint}.` : e.hint ? `My free AI is used up until ${e.hint}. To go on now, add a second free key: right-click me, AI keys and setup.` : 'My free AI needs a short break. Please ask again in a minute.',
+    http: e.message === 'network' || e.hint === 'network' ? "I can't get online. Please check your Wi-Fi, then ask me again." : 'The AI service has a problem. Please ask again in a minute.',
   })[e.problem];
+
+let planned = ''; // the schedule he is on, by its label
+/** For the briefing: how a longer job or a schedule ended. Stopped by the user, or a question back, is neither done nor failed. */
+async function job(ctx: ToolCtx, work: Promise<Outcome>): Promise<Outcome> {
+  try {
+    const out = await work;
+    if (!out.declined && !out.asks && !ctx.signal.aborted) note(ctx.userText, out.failed ? 'failed' : 'done');
+    return out;
+  } catch (e) {
+    if (!ctx.signal.aborted && !(e instanceof ToolError && ['cancel', 'clarify'].includes(e.kind))) note(ctx.userText, 'failed');
+    throw e;
+  }
+}
 
 /** Run one catalog step, driving to its anchor through errand(). Returns the tool outcome. */
 async function exec(step: Step, ctx: ToolCtx): Promise<Outcome> {
   const tool = tools[step.tool];
   const target = targetFor(step, ctx);
   const run = () => span(step.tool, 'tool', () => tool.run(step.args, ctx));
-  if (step.tool === 'agent.do') {
-    handsFull = true;
-    return run().finally(() => (handsFull = false));
+  if (step.tool === 'agent.do' || step.tool === 'calendar.add' || step.tool.startsWith('code.')) {
+    handsFull++;
+    return job(ctx, run()).finally(() => void handsFull--);
   }
+  if (ctx.userText === planned) return job(ctx, run());
   if (!target) return run();
   ui.showTarget(target);
   let out: Outcome = {};
@@ -135,7 +200,10 @@ function mustPick(s: S, i: number, items: Item[]): boolean {
 }
 
 function absorb(s: S, out: Outcome, i: number): S {
-  const lines = [...s.lines, ...(out.say ? [out.say] : [])];
+  // A list of what he found does not fit in the balloon.
+  const long = s.steps[i].tool === 'agent.do' && (out.say?.length ?? 0) > 170;
+  if (long) ui.card('Answer', out.say!);
+  const lines = [...s.lines, ...(out.say ? [long ? brief(out.say) : out.say] : [])];
   if (out.card) ui.card(out.card.title, out.card.body, out.card.show);
   const items = out.items ?? [];
   if (out.items) {
@@ -146,11 +214,28 @@ function absorb(s: S, out: Outcome, i: number): S {
   const best = items.length && (items.length === 1 || (!ask && s.steps[i + 1])) ? items[0] : null;
   const prev = out.chosen ?? best ?? (out.items ? null : s.prev);
   const found: LineKind | undefined = out.items && !out.say && items.length && (out.chosen || best) ? 'done' : out.items && !out.say && items.length ? 'found' : undefined;
-  return { ...s, lines, items, prev, chosen: Boolean(out.chosen ?? best), kind: out.sayKind ?? found ?? s.kind, failed: s.failed || Boolean(out.failed), stop: s.stop || Boolean(out.failed) };
+  return { ...s, said: out.said, full: (long ? out.say : out.card?.body) ?? s.full, lines, items, prev, chosen: Boolean(out.chosen ?? best), kind: out.sayKind ?? found ?? s.kind, failed: s.failed || Boolean(out.failed), stop: s.stop || Boolean(out.failed) };
+}
+
+/** What fits in his balloon. The whole text is on the card. */
+export function brief(text: string): string {
+  const parts = text.split(/(?<=[.!?])\s|\n/).filter(Boolean);
+  const two = parts.slice(0, 2).join(' ');
+  const start = two.length <= 150 ? two : parts[0];
+  return `${start.length <= 150 ? start : `${start.slice(0, 150).replace(/\s+\S*$/, '')}...`} The rest is in the chat.`;
 }
 
 function stopWith(s: S, text: string, kind: LineKind | null = null): S {
   return { ...s, stop: true, lines: text ? [...s.lines, text] : s.lines, kind };
+}
+
+/** He asked something back. The next words are the answer, and the request goes on with it. */
+let open: { text: string; question: string; at: number; fix?: boolean } | null = null;
+let refused = ''; // the request in which the user tapped No
+let judge = 0; // until then "right" and "not right" are about his last job
+function askBack(s: S, question: string): S {
+  open = { text: s.text, question, at: Date.now() };
+  return stopWith(s, question, 'clarify');
 }
 
 /** Default follow-up when a pick ends the plan: open a file/link, play media, launch an app, or the device step that waited. */
@@ -174,34 +259,29 @@ export function hideFileNames(text: string, items: Item[]): string {
 
 // ---------- steps ----------
 
-const listen = createStep({
+const listen: Stage<S> = {
   id: 'listen',
-  inputSchema: z.object({ requestId: z.string(), text: z.string(), stalled: z.boolean(), preset: State.shape.preset }),
-  outputSchema: State,
   execute: async ({ inputData: i }) => {
     const s: S = { ...i, steps: [], modes: [], reply: '', lines: [], kind: null, stop: false, failed: false, items: [], prev: null, chosen: false, ran: [] };
     if (i.preset) return s; // tray action: no speech involved
     return isNoise(i.text) ? stopWith(s, '', 'huh') : s;
   },
-});
+};
 
-const stall = createStep({
+const stall: Stage<S> = {
   id: 'stall',
-  inputSchema: State,
-  outputSchema: State,
   execute: async ({ inputData: s }) => {
     // "Hang on" only when the brain is actually slow: a quick answer gets one line, not two cutting each other off.
     // No "on it" line: he answers when he has the answer. Only a really slow brain gets one short note.
-    if (!s.stop && !s.stalled && !s.preset) stallTimers.set(s.requestId, setTimeout(() => ui.say(line('stall')), 6000));
+    if (!s.stop && !s.stalled && !s.preset) stallTimers.set(s.requestId, setTimeout(() => current?.requestId === s.requestId && ui.say(line('stall')), 6000));
     if (!s.stop) ui.thinking();
     return s;
   },
-});
+};
 
-const planStep = createStep({
+// Ask the AI what to do. It answers with steps, a question back, or just a reply.
+const planStep: Stage<S> = {
   id: 'plan',
-  inputSchema: State,
-  outputSchema: State,
   execute: async ({ inputData: s }) => {
     if (s.stop) return s;
     if (s.preset) return { ...s, steps: s.preset };
@@ -225,46 +305,51 @@ const planStep = createStep({
       stallTimers.delete(s.requestId);
       console.log(`[couch] plan ${out.ok ? 'ok' : 'invalid'} in ${out.ms} ms`); // timing only, never the text
       // Two unusable plans for a real sentence: work it out step by step instead of giving up.
-      if (!out.ok) return s.text.split(/\s+/).length < 4 || FOR_LATER.test(s.text) ? stopWith(s, "I didn't catch that.") : { ...s, steps: [{ tool: 'agent.do', args: { goal: s.text } }] };
-      if (out.plan.clarify) return stopWith(s, out.plan.clarify, 'clarify');
+      if (!out.ok) return s.text.split(/\s+/).length < 4 || FOR_LATER.test(s.text) ? stopWith(s, line('huh')) : { ...s, steps: [{ tool: 'agent.do', args: { goal: s.text } }] };
+      if (out.plan.clarify) return askBack(s, out.plan.clarify);
       const lights = listDevices().filter((d) => d.kind === 'light').map((d) => d.name);
       // A real answer goes on the card in full; he says the first sentence.
       const { reply } = out.plan;
-      if (!out.plan.steps.length && reply.length > 200) {
+      // The planner has not opened a file: a total it says is made up.
+      if (!out.plan.steps.length && COUNTS.test(s.text) && THEIRS.test(s.text) && invented(reply, [s.text, profileSummary(), ...turns.flatMap((t) => [t.user, t.reply])].join('\n')).length) return { ...s, steps: [{ tool: 'agent.do', args: { goal: s.text.slice(0, 4000) } }] };
+      if (!out.plan.steps.length && reply.length > 170) {
         ui.card('Answer', reply);
-        return { ...s, reply: `${reply.split(/(?<=[.!?])\s|\n/).filter(Boolean).slice(0, 2).join(' ').slice(0, 240)} The rest is in the chat.` };
+        return { ...s, reply: brief(reply), full: reply };
       }
-      return { ...s, steps: toAgent(addOpen(routeDim(out.plan.steps, s.text, lights), s.text), s.text), reply: out.plan.reply };
+      const steps = toAgent(addOpen(routeDim(out.plan.steps, s.text, lights), s.text), s.text);
+      // "Why is this wrong?" about something he built: an answer, not a new version of it.
+      if (steps.some((x) => /^(?:code\.change|file\.(?:delete|move|rename)|folder\.sort)$/.test(x.tool)) && /^(?:why|what|explain|does|did|is (?!it possible|there))\b/i.test(s.text.trim()) && onlyAsks(s.text)) return { ...s, steps: [{ tool: 'agent.do', args: { goal: s.text.slice(0, 4000) } }] };
+      const gap = missing(steps, s.text);
+      if (gap && !s.text.includes(`You asked: "${gap}"`)) return askBack(s, gap); // never twice: then the AI makes sense of "3"
+      // "Make it shorter", but he built no program: then it is the thing he just made or said.
+      const nothingBuilt = steps.length === 1 && steps[0].tool === 'code.change' && !(await lastProject());
+      return { ...s, steps: nothingBuilt ? [{ tool: 'agent.do', args: { goal: `${s.text.slice(0, 1000)}\n${madeFile ? `("it" = the file from my last request "${turns.at(-1)?.user ?? ''}". Change that file, same name and kind, nothing else new on the desktop. A PDF: one command that writes the new HTML and calls ConvertTo-Pdf with the same PDF path, which keeps the old one by itself. Any other file: copy it first, with " (old)" in the name. Shorter means about half as long, with its headings, once and not twice.)` : '("it" = your last answer. Give the new version with done. Write no file, open nothing.)'}` } }] : steps, reply: out.plan.reply };
     } catch (e) {
       if (e instanceof BrainError) return e.problem === 'cancelled' ? { ...s, stop: true } : { ...stopWith(s, brainLine(e)), failed: true };
       throw e;
     }
   },
-});
+};
 
-const check = createStep({
+// The most important desk: the AI has proposed something, now our own code decides. Do it, ask you, or refuse.
+const check: Stage<S> = {
   id: 'check',
-  inputSchema: State,
-  outputSchema: State,
   execute: async ({ inputData: s }) => {
     if (s.stop) return s;
     const modes: string[] = [];
     for (const step of s.steps as Step[]) {
-      const v = judgeStep(step, { userText: s.text, deviceKind: kindOf(step), full: rt.full(), watch: rt.watch() });
-      if (v.mode === 'refuse') return stopWith(s, v.reason === 'watch-schedule' ? 'Schedule that one from the PC, not the watch.' : v.reason.startsWith('schedule') ? "I can't schedule that. It needs a yes every time." : line('refuse'));
+      const v = judgeStep(step, { userText: s.text === planned ? asPlanned(step, s.text) : s.text, deviceKind: kindOf(step), full: rt.full(), watch: rt.watch(), now: !rt.watch() });
+      if (v.mode === 'refuse') return stopWith(s, v.reason === 'watch-schedule' ? 'Please set that one up on the PC, not on the watch.' : v.reason.startsWith('schedule') ? 'That one needs your Yes each time. Ask me when you are here.' : line('refuse'));
       modes.push(v.mode);
     }
     return { ...s, modes };
   },
-});
+};
 
+// Up to four steps per request, and each needs the same three desks: ask for a Yes, do it, let the user pick from a list.
 function slot(i: number) {
-  const confirm = createStep({
+  const confirm: Stage<S> = {
     id: `confirm-${i}`,
-    inputSchema: State,
-    outputSchema: State,
-    resumeSchema: z.object({ yes: z.boolean() }),
-    suspendSchema: z.object({ id: z.string() }),
     execute: async ({ inputData: s, resumeData, suspend, suspendData }) => {
       if (s.stop || i >= s.steps.length || s.modes[i] !== 'confirm') return s;
       const step = s.steps[i] as Step;
@@ -283,8 +368,8 @@ function slot(i: number) {
       if (resumeData && suspendData) {
         const why = resumeData.yes ? takeConfirm(suspendData.id, s.requestId, await info.fingerprint()) : 'no';
         if (why === null) return s;
-        if (why !== 'changed') return stopWith(s, why === 'expired' ? 'Too slow. Took that as a no.' : '', 'cancel');
-        ui.say('Something changed since. Look again.'); // edge 45: ask again with fresh details
+        if (why !== 'changed') return stopWith(s, why === 'expired' ? 'No tap, so I left it alone. Ask me again any time.' : '', 'cancel');
+        ui.say('Something changed just now. Please look again.'); // edge 45: ask again with fresh details
       }
       const id = randomUUID();
       createConfirm(id, s.requestId, await info.fingerprint());
@@ -293,43 +378,39 @@ function slot(i: number) {
       ui.confirm(id, { action: info.action, source: info.source, dest: info.dest, size: info.size, image: info.image });
       return suspend({ id });
     },
-  });
+  };
 
-  const run = createStep({
+  const run: Stage<S> = {
     id: `run-${i}`,
-    inputSchema: State,
-    outputSchema: State,
     execute: async ({ inputData: s }) => {
       if (s.stop || i >= s.steps.length) return s;
       const step = s.steps[i] as Step;
       // Full control: a lookup that finds nothing is not the end. He goes and looks himself.
       const another = rt.full() && !s.preset && RETRY_AS_AGENT.has(step.tool) && i + 1 < SLOTS;
       const retry = (): S => {
-        ui.progress('Nothing there. Trying another way.');
+        ui.progress('Nothing there yet. Trying another way.');
         return { ...s, steps: [...s.steps.slice(0, i + 1), { tool: 'agent.do', args: { goal: s.text } }], modes: [...s.modes.slice(0, i + 1), 'auto'] };
       };
       try {
-        const out = absorb({ ...s, chosen: false }, await exec(step, toolCtx(s, sig(s.requestId))), i);
+        const done = await withProp(step, s.text, () => exec(step, toolCtx(s, sig(s.requestId))));
+        if (done.asks) return askBack(s, done.say!);
+        const out = absorb({ ...s, chosen: false }, done, i);
         if (out.failed && another) return retry();
         return out.failed ? out : { ...out, ran: [...s.ran, step] };
       } catch (e) {
-        if (e instanceof drive.Cancelled) return { ...s, stop: true };
+        if (e instanceof drive.Cancelled || sig(s.requestId).aborted) return { ...s, stop: true };
         if (e instanceof ToolError && another && e.kind === 'error') return retry();
         if (e instanceof ToolError) return { ...stopWith(s, e.line, e.kind), failed: e.kind === 'error' || e.kind === 'device-fail' || e.kind === 'device-offline' };
         if (e instanceof BrainError) return e.problem === 'cancelled' ? { ...s, stop: true } : { ...stopWith(s, brainLine(e)), failed: true };
         console.error('[couch] tool failed:', step.tool, e instanceof Error ? e.name : 'unknown');
         captureError(e); // scrubbed to the error type in trace.ts
-        return { ...stopWith(s, line('error')), failed: true };
+        return { ...stopWith(s, (e as NodeJS.ErrnoException)?.code === 'ENOSPC' ? 'The disk is full. I could not save that.' : line('error')), failed: true };
       }
     },
-  });
+  };
 
-  const pick = createStep({
+  const pick: Stage<S> = {
     id: `pick-${i}`,
-    inputSchema: State,
-    outputSchema: State,
-    resumeSchema: z.object({ index: z.number().int() }),
-    suspendSchema: z.object({ count: z.number() }),
     execute: async ({ inputData: s, resumeData, suspend }) => {
       if (s.stop || i >= s.steps.length || s.chosen || s.items.length < 2) return s;
       const next = s.steps[i + 1] as Step | undefined;
@@ -338,7 +419,7 @@ function slot(i: number) {
         ui.say(line('pick-ask'));
         return suspend({ count: s.items.length });
       }
-      if (resumeData.index < 0) return stopWith(s, resumeData.index === -2 ? 'Nobody picked. Moving on.' : '', 'cancel');
+      if (resumeData.index < 0) return stopWith(s, resumeData.index === -2 ? 'No choice yet, so I stopped. Ask me again any time.' : '', 'cancel');
       const it = s.items[resumeData.index] as Item;
       let steps = s.steps;
       let modes = s.modes;
@@ -351,7 +432,7 @@ function slot(i: number) {
       }
       return { ...s, prev: it, chosen: true, steps, modes };
     },
-  });
+  };
   return [confirm, run, pick] as const;
 }
 
@@ -364,39 +445,49 @@ function foundLine(s: S): string | null {
   if (did('media.play')) return `Playing ${t}. Enjoy.`;
   if (did('file.open') || did('web.open')) return `Opened ${t}.`;
   if (did('file.read') || did('web.read')) return null; // the answer is the line
-  return `Found ${t}. It's in the popup.`;
+  return `Found ${t}. It's in the chat.`;
 }
 
-const respond = createStep({
+const ASKS_TOO = /\b(?:and|then|also)\b.*\b(?:what|who|how|why|when|where|which)(?:'?s)?\b/i;
+const ANSWERS_NOTHING = /^(?:timer|note|app|media|system|device|schedule)\.|^screen\.(?:dim|brightness)$/;
+
+// What does he say at the end? Only things that are known to be true: a result, not the promise the AI wrote beforehand.
+const respond: Stage<S> = {
   id: 'respond',
-  inputSchema: State,
-  outputSchema: State,
   execute: async ({ inputData: s }) => {
     if (s.stop && !s.lines.length && !s.kind) return s; // cancelled by a newer request: that one talks
-    const last = s.lines.at(-1);
+    const last = s.lines.length ? [...new Set(s.lines)].slice(-3).join(' ') : undefined; // two things done: both are told
+    if (s.said && !last) return ui.idle(), { ...s, reply: s.full ?? '' };
     // Order: what a tool said > the reply to plain chat > the tool's line bank > "done".
     const kindLine = s.kind ? line(s.kind as LineKind) : '';
     clearTimeout(stallTimers.get(s.requestId));
     stallTimers.delete(s.requestId);
     // The brain wrote s.reply before anything was done: after a task it is a guess or the request said back. Only for chat.
     const said = last ?? foundLine(s) ?? (s.steps.length ? '' : s.reply);
-    const raw = s.failed || s.stop ? (last ?? kindLine) : said && !isEcho(said, s.text) ? said : kindLine || line(s.steps.length ? 'done' : 'huh');
-    const text = rt.settings().speakFileNames ? raw : hideFileNames(raw, lastResults);
+    const raw = s.failed || s.stop ? (last ?? kindLine) : said && !(s.steps.length && !s.steps.some((x) => x.tool === 'screen.look') && isEcho(said, s.text)) ? said : kindLine || line(s.steps.length ? 'done' : 'huh');
+    // "Remind me in 5 minutes, and what is 18 percent of 90?": the reminder is done, the answer still has to be said.
+    const answer = !s.failed && !s.stop && s.reply && s.reply !== raw && ASKS_TOO.test(s.text) && s.steps.every((x) => ANSWERS_NOTHING.test(x.tool)) ? ` ${s.reply}` : '';
+    const text = answer ? raw + answer : rt.settings().speakFileNames ? raw : hideFileNames(raw, lastResults);
     if (text) ui.say(text);
     if (s.failed) ui.sulk();
     else ui.idle();
     return { ...s, reply: text };
   },
-});
+};
 
-const remember = createStep({
+const remember: Stage<S> = {
   id: 'remember',
-  inputSchema: State,
-  outputSchema: State,
   execute: async ({ inputData: s }) => {
     // Local, in-memory turn history for "the second one"/"move it". Profile/habits (MongoDB) arrive in a later build.
-    if (!isNoise(s.text)) turns.push({ user: s.text.slice(0, 300), reply: s.reply.slice(0, 200) });
-    if (turns.length > 5) turns.shift();
+    if (!isNoise(s.text)) addTurn(s.text.slice(0, 300), (s.full ?? s.reply).slice(0, 3000));
+    madeFile = (s.ran as Step[]).some((x) => x.tool === 'agent.do');
+    looked = (s.ran as Step[]).some((x) => x.tool === 'screen.look');
+    const last = (s.ran as Step[]).at(-1);
+    // Not for tray clicks and timers, and not when he asked something back or they said No.
+    if (last && !s.failed && !s.stop && current?.requestId === s.requestId && current.own && refused !== s.requestId && !s.reply.trim().endsWith('?')) {
+      if (last.tool === 'agent.do') judge = Date.now() + 10 * 60_000;
+      ui.chips(last.tool, s.text);
+    }
     // Habits: tool names only go to memory. A shortcut is only offered for a step that runs without a confirm or a ref.
     for (const st of s.ran as Step[]) {
       if (st.tool === 'app.launch' && typeof st.args.name === 'string') rememberEdge('user', 'uses', st.args.name, 'app');
@@ -414,33 +505,16 @@ const remember = createStep({
     }
     return s;
   },
-});
+};
 
-let wf: ReturnType<typeof build>;
-let mastra: Mastra;
+let row: Stage<S>[] = [];
 
 /** One span per step. Skipped slots (nothing to do) still show up, with near-zero duration. */
-function traced<T extends { id: string; execute: (p: any) => any }>(st: T): T {
-  const inner = st.execute;
-  st.execute = (p: unknown) => span(st.id, 'step', async () => inner(p));
-  return st;
-}
-
-function build() {
-  let w = createWorkflow({ id: 'couch-request', inputSchema: listen.inputSchema, outputSchema: State })
-    .then(traced(listen))
-    .then(traced(stall))
-    .then(traced(planStep))
-    .then(traced(check));
-  for (let i = 0; i < SLOTS; i++) for (const st of slot(i)) w = w.then(traced(st));
-  return w.then(traced(respond)).then(traced(remember)).commit();
-}
+const traced = (st: Stage<S>): Stage<S> => ({ id: st.id, execute: (go) => span(st.id, 'step', () => st.execute(go)) });
 
 export function initWorkflow(deps: UI) {
   ui = deps;
-  wf = build();
-  // In-memory storage: suspended picks and confirms never survive a restart (edge 44).
-  mastra = new Mastra({ workflows: { 'couch-request': wf }, storage: new InMemoryStore(), logger: false });
+  row = [listen, stall, planStep, check, ...Array.from({ length: SLOTS }, (_, i) => slot(i)).flat(), respond, remember].map(traced);
 }
 
 function clearPending() {
@@ -450,10 +524,17 @@ function clearPending() {
   pending = null;
 }
 
-async function settle(requestId: string, result: { status: string; suspended?: string[][]; error?: Error }) {
-  if (current?.requestId !== requestId) return;
+/** Nothing of a request that is over stays in memory, also when it was stopped or replaced. */
+function drop(requestId: string) {
+  signals.delete(requestId);
+  clearTimeout(stallTimers.get(requestId));
+  stallTimers.delete(requestId);
+}
+
+async function settle(requestId: string, result: Result) {
+  if (current?.requestId !== requestId) return drop(requestId);
   if (result.status === 'suspended') {
-    const step = result.suspended?.[0]?.at(-1) ?? '';
+    const { step } = result;
     if (step.startsWith('pick-')) {
       const timer = setTimeout(() => void answerPick(-2), PICK_MS);
       pending = { kind: 'pick', step, items: lastResults, timer };
@@ -465,13 +546,12 @@ async function settle(requestId: string, result: { status: string; suspended?: s
     return;
   }
   if (result.status === 'failed') {
-    console.error('[couch] workflow failed:', result.error?.name ?? 'unknown');
+    console.error('[couch] workflow failed:', result.error.name);
     ui.say(line('error'));
     ui.sulk();
   }
-  signals.delete(requestId);
   current = null;
-  void mastra.getWorkflow('couch-request').deleteWorkflowRunById(requestId).catch(() => undefined); // no snapshots piling up in RAM
+  drop(requestId);
 }
 
 async function resume(data: { yes: boolean } | { index: number }) {
@@ -480,15 +560,14 @@ async function resume(data: { yes: boolean } | { index: number }) {
   if (!c || !p) return;
   clearPending();
   ui.thinking();
-  const r = (await requestTrace(c.trace, () => c.run.resume({ step: p.step, resumeData: data })).catch((e: Error) => ({ status: 'failed', error: e }))) as { status: string; suspended?: string[][]; error?: Error };
-  await settle(c.requestId, r);
+  await settle(c.requestId, await requestTrace(c.trace, () => c.run.resume(data)));
 }
 
 /** Card click or "second"/"none". -1 = none, -2 = timed out. */
 export function answerPick(index: number) {
   if (pending?.kind !== 'pick') return;
   if (index >= pending.items.length) return;
-  void resume({ index });
+  return resume({ index }); // the watch waits on it: until the task is over it stays a watch request
 }
 
 /** Confirm sheet tap. Ids are checked again inside the step (single use, bound to this request, 60 s). */
@@ -503,13 +582,14 @@ export function answerConfirm(id: string, yes: boolean) {
 let asking: { id: string; done(yes: boolean): void } | null = null;
 
 /** Same sheet and same rules as a confirm step: a tap only, 60 seconds, and silence means no. A bit the user does by hand gets longer. */
-export function ask(info: { action: string; source: string; dest: string; size: string; image?: string }, signal: AbortSignal, more: { say?: string; ms?: number } = {}): Promise<boolean> {
+export function ask(info: { action: string; source: string; dest: string; size: string; image?: string; why?: string }, signal: AbortSignal, more: { say?: string; ms?: number } = {}): Promise<boolean> {
   asking?.done(false);
   return new Promise((resolve) => {
     const id = randomUUID();
     const done = (yes: boolean) => {
       if (asking?.id !== id) return;
       asking = null;
+      if (!yes) refused = current?.requestId ?? '';
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);
       ui.closeConfirm();
@@ -527,25 +607,59 @@ export function ask(info: { action: string; source: string; dest: string; size: 
 
 /** The stop hotkey, or "stop" while he is working. */
 export async function stop() {
-  const old = current;
-  if (!old) return false;
+  dropProp();
+  rt.hush(true);
   waiting++; // what the user put in line is dropped too, schedules are not
+  const old = current;
+  if (!old) {
+    if (handsFull) ui.say(line('cancel')), ui.idle(); // a stopped job still puts things down: only the ones behind it are left to stop
+    return handsFull > 0;
+  }
   current = null;
-  seq++;
   clearPending();
   old.abort.abort();
   signals.delete(old.requestId);
-  await old.run.cancel().catch(() => undefined);
+  old.run.cancel();
+  drop(old.requestId);
   ui.say(line('cancel'));
   ui.idle();
   return true;
 }
 
+/** Anything at all is going on: a request, or a question that waits for the user. */
+export const waitsForUser = () => current !== null || pending !== null || asking !== null;
+
 /** A request is running and not waiting on the user. */
 export const busy = () => current !== null && pending === null && !asking;
 
+// Read this one with a sentence in mind, for example "open Discord", and go through the ifs one by one.
+// "Open X" ends in app.launch, and that goes to X when it is open already: tools/goto.ts.
+const bare = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim();
+const STOPS = /^((no|hey|please|stick|wait|ok|can you|could you|just) )*(stop|cancel|abort|halt|ruko|bas)( (it|that|this|now|please|everything|the task|right now|what you ?a?re doing))*$/;
+
+const NEVER = /^(no|nope|never ?mind|forget it|leave it|nothing|dont)$/;
+/** "I don't know yet, forget it". Only for a day or a name he asked for: in a message these can be the words to send. */
+const GIVES_UP = /^(?:no idea|not now|i (?:dont|do not) know(?: yet)?)$|\b(?:never ?mind|forget (?:it|about it))$/;
+const ORDER = /^(?:(?:hey|ok|please|stick|can you|could you)[ ,]+)*(?:text|message|send|write|e?mail|call|sort|tidy|clean|tell|start|launch|close|mute|remember|schedule|book|summari[sz]e|read|explain|translate|change|move|copy|rename|download)\b/i;
+/** The request goes on with what they answered. */
+function answered(q: NonNullable<typeof open>, text: string, stalled: boolean) {
+  open = null;
+  return request(`${q.text}\n(You asked: "${q.question}" I answer: ${text})`, stalled, null, true);
+}
+
 /** A new request. While a pick is open, "second"/"none" answers it; anything else cancels the old request and starts fresh. */
 export async function request(text: string, stalled = false, preset: Step[] | null = null, again = false): Promise<void> {
+  // "What should it say?" "How are you?": any words are the message now, also thanks or a question.
+  if (!preset && !again && open && /what should it say\?$/i.test(open.question) && Date.now() - open.at < 5 * 60_000 && !busy() && !STOPS.test(bare(text)) && !NEVER.test(bare(text)) && !/^(?:open|play|search|remind me|set an?|turn (?:on|off|up|down)) /i.test(text)) return answered(open, text, stalled);
+  const own = !preset;
+  if (own && !again && STOPS.test(bare(text))) open = null; // his question is off the table, also while he still talks
+  const verdict = own && !waitsForUser() && Date.now() < judge ? /^(?:that(?:'?s| is) )?(not )?right[.! ]*$/i.exec(text.trim()) : null;
+  if (own) judge = 0;
+  if (verdict) {
+    ui.rated(!verdict[1]);
+    if (verdict[1]) (open = { text: lastAsked.text, question: "Okay, let's fix it. What should be different?", at: Date.now(), fix: true }), ui.say(open.question);
+    return ui.idle();
+  }
   if (!preset && !again) {
     const v = judgeTone(text, tone);
     if (v.kind === 'apology' || v.kind === 'thanks') {
@@ -554,13 +668,24 @@ export async function request(text: string, stalled = false, preset: Step[] | nu
     }
     if (v.kind === 'warn') ui.say(v.line); // complains, then does it anyway
   }
-  if (!preset && busy() && /^(stop|cancel|abort|halt|wait stop|stop (it|that|now))[.! ]*$/i.test(text.trim())) return void (await stop());
+  if (!preset && (busy() || (handsFull && !current)) && STOPS.test(bare(text))) return void (await stop());
+  // Answered before everything else: a running task, an open choice or a question goes on.
+  const wants = preset ? null : asksBrief(text);
+  if (wants) {
+    const b = await briefMe(wants, listSchedules(), app.getPath('downloads'), { workingOn: aboutUser()['working on'], told: profileSummary() });
+    if (b.card && !pending && !asking) ui.card('Today', b.card, true); // a card would cover the question that waits for a tap
+    ui.say(b.say);
+    addTurn(text.slice(0, 300), b.say); // without the card: file names stay here
+    return ui.idle();
+  }
+  if (!preset && !waitsForUser() && STOPS.test(bare(text)) && rt.hush(true)) return ui.idle(); // done already, but he still talked or pointed
+  if (!preset && rt.next && goesOn(text)) return rt.next();
   if ((pending?.kind === 'confirm' || asking) && !preset) {
-    const t = text.toLowerCase().replace(/[^a-z\s]/g, '').trim();
+    const t = bare(text);
     // A spoken "no" counts. A spoken "yes" does not: a Yes is always a tap, so a voice in the room can't approve a change.
-    if (/^(no|nope|cancel|stop|dont|never ?mind)( thanks)?$/.test(t)) return void (asking ? asking.done(false) : resume({ yes: false }));
-    if (/^(yes|yeah|yep|ok|okay|sure|do it|go|confirm)( please)?$/.test(t)) {
-      ui.say('Tap Yes on the sheet. Rules.');
+    if (STOPS.test(t) || /^(no|nope|nah|dont|never ?mind|nahi|mat karo)( (thanks|thank you|dont|do not|do it|please|not now))*$/.test(t)) return void (asking ? asking.done(false) : resume({ yes: false }));
+    if (/^(yes|yeah|yep|yup|ok|okay|sure|please|do it|go( ahead| on)?|confirm|done|ready|finished|im done|all done|haan?|kar do|sounds good)( (yes|please|do it|go ahead|then|now|thanks|sure|thats fine|its fine|you can))*$/.test(t)) {
+      ui.say('Please tap Yes yourself. That way nobody else can say it.');
       return ui.idle();
     }
   }
@@ -568,24 +693,49 @@ export async function request(text: string, stalled = false, preset: Step[] | nu
     const p = parsePick(text, pending.items);
     if (p !== null) return answerPick(p === 'none' ? -1 : p);
   }
+  const was = preset ? null : open;
+  if (!preset) open = null;
+  if (was && Date.now() - was.at < 5 * 60_000 && !STOPS.test(bare(text))) {
+    if (NEVER.test(bare(text)) || (!was.fix && !/say\?$/i.test(was.question) && GIVES_UP.test(bare(text)))) {
+      ui.say("Okay, we'll leave it.");
+      return ui.idle();
+    }
+    // "Use capital letters" after "Not right" is a correction, however it starts.
+    if (was.fix) {
+      if (!quickSteps(text) && !onlyLooks(text)) (lastAsked = { text: was.text, at: Date.now() }), (text = /^no\b/i.test(text) ? text : `No, ${text}`);
+    }
+    // A short reply is the answer. Something long, or a new order, is a new request.
+    else if (!(/^(?:which day|what time)\b/i.test(was.question) && ORDER.test(text)) && text.split(/\s+/).length <= 25 && !/^(?:(?:hey|ok|please|stick)[ ,]+)*(?:open|play|find|search|show|turn|set|make|create|delete|remind|what|who|how|why|where)\b/i.test(text)) {
+      if (!busy()) return answered(was, text, stalled);
+    }
+  }
   // "From now on..." and "no, I meant..." teach him something. The second kind usually is a new request too.
   const taught = preset ? null : learnFrom(text, Date.now() - lastAsked.at < 10 * 60_000 ? lastAsked.text : null);
   if (taught?.done) {
-    ui.say(line('learned'));
+    ui.say(bare(text).split(' ').length < 3 ? 'My mistake. What would you like instead?' : line('learned'));
     return ui.idle();
   }
+  // "No, I meant the other one" alone does not say what to do with it.
+  const wish = taught ? `${text}\n(This corrects my request: "${lastAsked.text}")` : text;
   if (!preset && !taught) lastAsked = { text, at: Date.now() };
   if (!preset && !pending) {
     // Chit-chat and plain on/off are answered here: instant, and no brain call for "hey, what's up".
-    const chat = smallTalk(text);
+    const chat = smallTalk(text) ?? (looked ? null : known(text)); // after a look at the screen, "how do I" means that screen
     if (chat) {
       ui.say(chat);
-      turns.push({ user: text.slice(0, 300), reply: chat });
-      if (turns.length > 5) turns.shift();
+      addTurn(text.slice(0, 300), chat);
       return ui.idle();
     }
     // "summarize my screen": skip the planning call, the question is the user's own words.
-    if (onlyLooks(text)) preset = [{ tool: 'screen.look', args: { question: text } }];
+    if (onlyLooks(text) || (looked && (goesOn(text) || isHowTo(text)))) preset = [{ tool: 'screen.look', args: { question: text } }];
+    // "Do it for me" after an answer about the screen: the question they asked, this time as a job. What he answered goes along as data.
+    const looking = looked || (current?.text && onlyLooks(current.text)) || (current?.text && isHowTo(current.text)); // also while he waits for their click
+    const before = looking && /^(?:(?:ok|okay|please|now|and|then|can you|could you)[ ,]+)*do (?:it|that|this) for me[.!? ]*$/i.test(text.trim()) ? (current && !looked ? { user: current.text } : turns.findLast((t) => !goesOn(t.user))) : undefined;
+    if (before) {
+      preset = [{ tool: 'agent.do', args: { goal: `${before.user.slice(0, 1000)}\n(Do it for me now, do not only explain it.)` } }];
+      lastAsked = { text: before.user, at: Date.now() };
+    }
+    if (savesThat(text) && turns.length) preset = [{ tool: 'agent.do', args: { goal: `${text}\n(that = what you answered just before)${/\blists?\b/i.test(text) ? '\nWrite it new as a list: one item on each line, only the items, no sentence, no introduction. Do not use $env:STICK_THAT.' : ''}` } }];
     // "Second", "open the third one": from the list he showed last.
     const nth = lastResults.length > 1 && /^(?:(?:open|play|show|the|me|please) )*(?:first|second|third|fourth|fifth|last|\d(?:st|nd|rd|th))(?: one)?(?: please)?[.! ]*$/i.test(text.trim()) ? parsePick(text, lastResults) : null;
     const after = typeof nth === 'number' && lastResults[nth] ? followUp(lastResults[nth]) : null;
@@ -612,50 +762,53 @@ export async function request(text: string, stalled = false, preset: Step[] | nu
     }
   }
   // He works in the background, so a second wish waits its turn. A correction ("no, I meant...") replaces the task.
-  if (handsFull && !taught && !asking) {
+  if (handsFull && !taught) {
     ui.say(line('queued'));
     return later(() => request(text, stalled, preset, true));
   }
-  const mine = ++seq;
   if (current) {
     const old = current;
     current = null;
     clearPending();
     old.abort.abort();
-
-    await old.run.cancel().catch(() => undefined);
+    if (old.text !== text) ui.progress(`Left "${old.text.slice(0, 60)}" for this`);
+    old.run.cancel();
+    drop(old.requestId);
   }
   const requestId = randomUUID();
   const abort = new AbortController();
   signals.set(requestId, abort.signal);
-  const run = await mastra.getWorkflow('couch-request').createRun({ runId: requestId });
-  if (mine !== seq) return void signals.delete(requestId); // an even newer request arrived while this one was starting
-  const cur: Current = { requestId, abort, trace: null, run: run as unknown as Current['run'] };
+  const cur: Current = { own, text, requestId, abort, trace: null, run: new Run(row) };
   current = cur;
+  givenByUser(wish); // here, not for a wish that only waits in line: the running job still types its own numbers
   const r = await requestTrace(null, (ref) => {
     cur.trace = ref;
-    return run.start({ inputData: { requestId, text, stalled, preset } });
-  }).catch((e: Error) => ({ status: 'failed', error: e }));
-  await settle(requestId, r as { status: string; suspended?: string[][] });
+    return cur.run.start({ requestId, text: wish, stalled, preset } as S); // listen fills in the rest
+  });
+  await settle(requestId, r);
 }
 
 let queue: Promise<unknown> = Promise.resolve();
 let waiting = 0; // goes up when Stop clears the line
-let handsFull = false; // the agent loop is on a task
+let handsFull = 0; // tasks of the agent loop, also a stopped one that still puts things down
 
 /** He has one pair of hands: this one starts when everything before it is done. */
 function later(job: () => Promise<unknown>, keep = false) {
   const mine = waiting;
   const run = queue.then(async () => {
-    while (current) await new Promise((r) => setTimeout(r, 300));
+    // handsFull too: a request that starts before that is put in line again, behind itself, and he waits for ever.
+    while (current || handsFull) await new Promise((r) => setTimeout(r, 300));
     if (keep || mine === waiting) await job();
   });
   queue = run.catch(() => undefined);
   return run;
 }
 
+/** The address of a scheduled step was judged by their own words when they planned it. The label alone may not name the site. */
+const asPlanned = (step: Step, label: string) => `${label} ${typeof step.args.url === 'string' ? step.args.url : ''}`;
+
 /** A schedule fired. It runs like any request, so Stop works on it, and it waits its turn: he has one pair of hands. */
 export function runScheduled(step: Step, label: string) {
-  if (judgeStep(step, { userText: label, deviceKind: kindOf(step), full: rt.full() }).mode !== 'auto') return ui.say('That scheduled thing needs a yes now. Skipped it.');
-  return later(() => request(label, false, [step]), true);
+  if (judgeStep(step, { userText: asPlanned(step, label), deviceKind: kindOf(step), full: rt.full() }).mode !== 'auto') return note(label, 'failed'), ui.say(`I skipped "${label.slice(0, 60)}", it needs your Yes. Ask me for it now.`);
+  return later(() => ((planned = label), request(label, false, [step]).finally(() => (planned = ''))), true);
 }

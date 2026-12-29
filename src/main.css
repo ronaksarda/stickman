@@ -39,7 +39,7 @@ body.couch {
 
 .bubble {
   position: absolute;
-  bottom: 110px; /* just over his head, growing upwards */
+  bottom: 122px; /* over his head with room for a hat, growing upwards */
   left: 50%;
   translate: -50%;
   width: max-content;
@@ -51,10 +51,60 @@ body.couch {
   border-radius: 8px;
   font-size: 12.5px;
   line-height: 1.3;
-  max-height: 96px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  max-height: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   z-index: 1;
+}
+
+/* The chat or a card stands on one side: your words go to the other one. */
+body.beside .bubble {
+  left: 78px;
+  translate: 0;
+  max-width: 156px;
+}
+
+body.beside.chat-right .bubble {
+  left: auto;
+  right: 78px;
+}
+
+#line {
+  min-height: 0;
+  max-height: 4lh; /* whole lines only */
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+}
+
+/* With buttons there is room for two lines: whole ones, and three dots. */
+.bubble:has(#chips:not([hidden])) #line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+#chips {
+  flex: none;
+  display: flex;
+  gap: 5px;
+}
+
+#chips button {
+  font: 600 12px/1.2 system-ui;
+  padding: 3px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#chips button:hover {
+  background: #e8edf5;
 }
 
 
@@ -70,8 +120,9 @@ body.couch {
 .tools {
   position: absolute;
   left: 164px;
-  top: 106px;
+  top: 112px;
   display: grid;
+  grid-template-columns: 26px 26px;
   gap: 6px;
   opacity: 0;
   transition: opacity 0.15s;
@@ -80,6 +131,11 @@ body.couch {
 body.near .tools,
 .tools:focus-within {
   opacity: 1;
+}
+
+/* The chat is on that side: his buttons go to the other one. */
+body.chat-right .tools {
+  left: 18px;
 }
 
 /* Walking or crawling he fills the window: no buttons on his face. */
@@ -124,11 +180,13 @@ body.talk {
 
 .log {
   list-style: none;
+  scroll-padding-top: 28px; /* the top fades out */
   margin: 0 -22px; /* room for the tails, which overflow would cut off */
   padding: 24px 24px 4px;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: #8888 transparent;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -487,6 +545,15 @@ body.quiet .msg:not(:last-child, .open, .card) {
   place-items: center;
 }
 
+#confirm pre {
+  max-height: 180px;
+  margin: 6px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.4 Consolas, monospace;
+}
+
 .ask #stop {
   padding: 0 14px;
 }
@@ -654,9 +721,20 @@ body.page fieldset label {
   border-radius: 6px;
 }
 
-.question {
-  font-size: 18px;
-  font-weight: 700;
+/* A small screen: the way on is always in sight, on its own strip so that it covers no half lines. */
+.go {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: var(--paper);
+}
+
+/* The room above and on the left is for him: he stands next to the button and talks. */
+.try {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 70px 0 20px 110px;
 }
 
 progress {
@@ -690,13 +768,6 @@ table.privacy th {
   padding: 6px 8px;
   border: 2px solid var(--ink);
   border-radius: 6px;
-}
-
-.bubble {
-  max-height: none;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
 }
 
 @media (prefers-reduced-motion: reduce) {

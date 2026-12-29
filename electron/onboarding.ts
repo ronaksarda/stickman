@@ -1,10 +1,14 @@
-// First run: 0 brain check, 1 permissions (clicks), 2 five spoken questions. Tray, "AI keys and setup" runs it again.
+// The first start: check the AI, ask for keys and permissions, then let him show what he does. The page itself is src/onboarding.html.
+//
+// First run: 0 brain check, 1 permissions (clicks), 2 three things to try with one click. Tray, "AI keys and setup" runs it again.
 import { app, BrowserWindow, dialog, shell } from 'electron';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { brainStatus, complete, getProvider, ollamaTag, parseJson, pullModel, setProvider, TAG_SIZES } from './gemma';
+import { brainStatus, complete, getProvider, ollamaTag, parseJson, pullModel, setProvider, TAG_SIZES, wrongKey } from './gemma';
+import { forget } from './lanes';
 import { saveProfile, splitList } from './memory';
-import type { CouchEvent } from './preload';
+import { leave, visit } from './drive';
+import type { CouchEvent, Rect } from './preload';
 import type { Settings } from './settings';
 
 export const QUESTIONS = [
@@ -24,14 +28,15 @@ export interface ObDeps {
 }
 
 let deps: ObDeps;
-let question = -1; // >= 0 while the spoken questions run
+let page: BrowserWindow | null = null;
+let ready = false; // he has a brain
+let question = -1; // >= 0 while "ask me my preferences" runs
 const answers: string[] = [];
 const offered = new Set<string>(); // the only folders the renderer may ask for
 let pulling = false;
 
 const emit = (ev: CouchEvent) => {
-  const w = deps.win();
-  if (!w.isDestroyed()) w.webContents.send('evt', ev);
+  if (page && !page.isDestroyed()) page.webContents.send('evt', ev); // closed early: nobody to tell
 };
 
 export function initOnboarding(d: ObDeps) {
@@ -41,19 +46,21 @@ export function initOnboarding(d: ObDeps) {
 export function startOnboarding() {
   question = -1;
   answers.length = 0;
-  const w = deps.win();
+  const w = (page = deps.win());
   // First run must be seen: bring setup to the front even over a fullscreen browser.
   const front = () => {
+    if (w.isMinimized()) w.restore();
     w.show();
     w.moveTop();
     w.focus();
     app.focus({ steal: true });
+    // Only now: a page that is still loading hears nothing.
+    emit({ t: 'obStep', step: 0 });
+    emitKeys();
+    void checkBrain();
   };
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', front);
   else front();
-  emit({ t: 'obStep', step: 0 });
-  emitKeys();
-  void checkBrain();
 }
 
 // ---------- API keys: typed once in setup, kept in %APPDATA%\couch\.env, never sent back to the page ----------
@@ -67,30 +74,39 @@ export function putEnv(values: Record<string, string>) {
   let lines: string[] = [];
   try {
     lines = readFileSync(file, 'utf8').split(/\r?\n/);
-  } catch {
-    // first save
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; // locked for a moment: writing now would lose the other keys
   }
   for (const [k, v] of Object.entries(values)) {
     lines = lines.filter((l) => !l.startsWith(`${k}=`));
     lines.push(`${k}=${v}`);
     process.env[k] = v;
   }
-  writeFileSync(file, lines.filter(Boolean).join('\n') + '\n');
+  writeFileSync(`${file}.tmp`, lines.filter(Boolean).join('\n') + '\n');
+  renameSync(`${file}.tmp`, file);
 }
 
 /** Empty fields keep the old key. A Gemini key means the user wants the cloud brain: no 3 GB download on a friend's laptop. */
-export function saveKeys(keys: Partial<Record<(typeof KEY_NAMES)[number], string>>) {
-  putEnv(Object.fromEntries(KEY_NAMES.flatMap((k) => (keys[k]?.trim() ? [[k, keys[k].trim()]] : []))));
+export async function saveKeys(keys: Partial<Record<(typeof KEY_NAMES)[number], string>>) {
+  const wrong = (await Promise.all(KEY_NAMES.map(async (k) => (keys[k]?.trim() && (await wrongKey(k, keys[k].trim())) ? k : '')))).filter(Boolean);
+  if (wrong.length) return emit({ t: 'obKeyWrong', names: wrong });
+  try {
+    putEnv(Object.fromEntries(KEY_NAMES.flatMap((k) => (keys[k]?.trim() ? [[k, keys[k].trim()]] : []))));
+  } catch {
+    return deps.say("I couldn't save the key. Please press Save again.");
+  }
   if (keys.GEMINI_API_KEY?.trim() || keys.GROQ_API_KEY?.trim() || keys.OPENROUTER_API_KEY?.trim()) {
     deps.save({ brain: 'gemini' });
     setProvider('gemini');
   }
+  forget(); // a provider that refused the old key gets the new one at once
   emitKeys();
   void checkBrain();
 }
 
 export async function checkBrain() {
   const s = await brainStatus();
+  ready = s.ok;
   emit({ t: 'obBrain', status: s.ok ? 'ok' : s.problem, provider: getProvider(), tag: ollamaTag(), size: TAG_SIZES[ollamaTag()] ?? 'several GB' });
 }
 
@@ -102,7 +118,7 @@ export async function download() {
     await pullModel((f) => emit({ t: 'obProgress', pct: Math.round(f * 100) }));
     emit({ t: 'obProgress', pct: 100 });
   } catch {
-    deps.say('Brain download failed. Disk space or network.');
+    deps.say('The download stopped. Check your internet and free disk space, then try again.');
   } finally {
     pulling = false;
     await checkBrain();
@@ -113,7 +129,7 @@ export const installOllama = () => shell.openExternal('https://ollama.com/downlo
 
 export function permissions() {
   const s = deps.settings();
-  const defaults = (['documents', 'downloads', 'desktop'] as const).map((n) => app.getPath(n));
+  const defaults = (['documents', 'downloads', 'desktop', 'pictures'] as const).map((n) => app.getPath(n));
   const all = [...new Set([...defaults, ...s.roots])];
   for (const r of all) offered.add(r);
   emit({ t: 'obStep', step: 1 });
@@ -134,7 +150,7 @@ export async function addFolder() {
   const r = await dialog.showOpenDialog(deps.win(), { properties: ['openDirectory'] });
   const p = r.filePaths[0];
   if (r.canceled || !p) return;
-  if (p.startsWith('\\\\')) return deps.say("Network drives aren't allowed. Local folders only."); // PRD 6.2
+  if (p.startsWith('\\\\')) return deps.say("I can't use network drives. Please pick a folder on this PC.");
   offered.add(p);
   emit({ t: 'obFolder', path: p });
 }
@@ -153,15 +169,19 @@ export function savePermissions(c: { roots: string[]; voice: boolean; simHome: b
     onboarded: true,
   });
   deps.done();
-  question = 0;
   emit({ t: 'obStep', step: 2 });
-  ask();
+  void checkBrain(); // the buttons on the last page need it
 }
 
-function ask() {
-  emit({ t: 'obQuestion', index: question, text: QUESTIONS[question] });
-  deps.say(QUESTIONS[question]);
+/** The last page is up: he walks to the button that comes next and points at it. No AI needed. r = where it is on the page. */
+export function showFirst(r: Rect) {
+  if (!page || page.isDestroyed()) return;
+  const c = page.getContentBounds();
+  deps.say(ready ? "Tap one, I'll do the rest." : 'I need a free key first. This button takes you there.');
+  void visit({ x: Math.round(c.x + r.x), y: Math.round(c.y + r.y), width: Math.round(r.width), height: Math.round(r.height) }).then(() => leave(8000), () => undefined); // dragged away: fine
 }
+
+const ask = () => deps.say(QUESTIONS[question]);
 
 export const asking = () => question >= 0;
 /** "ask me my preferences again": the five questions in the couch bubble, answers typed or spoken to him. */
@@ -170,21 +190,17 @@ export function askAgain() {
   question = 0;
   ask();
 }
-/** Window closed mid-questions: stop, so later speech is a normal request again. */
-export const stopQuestions = () => (question = -1);
-
 /** A typed or spoken answer, or "skip". Returns true when it was consumed here. */
-export function answer(text: string | null): boolean {
+export function answer(text: string): boolean {
   if (question < 0) return false;
-  if (text && !/^\s*skip\s*$/i.test(text)) answers[question] = text.slice(0, 300);
+  if (!/^\s*skip\s*$/i.test(text)) answers[question] = text.slice(0, 300);
   question++;
   if (question < QUESTIONS.length) {
     ask();
     return true;
   }
   question = -1;
-  emit({ t: 'obStep', step: 3 });
-  deps.say('Okay. I know you a little now. Unfortunately.');
+  deps.say('Thanks. Now I know you a little better.');
   void buildProfile();
   return true;
 }

@@ -1,3 +1,6 @@
+// One adapter per brand. Each brand speaks its own language, but to the rest of the app they all look the same:
+// getState() and set(). That is what an "adapter" is for, like a travel plug.
+//
 // Real-hardware adapters. Every host comes from devices.json (never the model) and is checked LAN-only before each call.
 import { request } from 'node:https';
 import { connect, type PeerCertificate } from 'node:tls';
@@ -147,7 +150,7 @@ export class NotSetUp extends Error {}
 
 function hue(d: DeviceEntry): DeviceAdapter {
   const c = d.config;
-  if (!c.key || !c.pin) throw new NotSetUp('The Hue bridge is not paired. Discover it and add it again.');
+  if (!c.key || !c.pin) throw new NotSetUp('The Hue bridge is not connected. Please ask me to find it again.');
   const path = `/clip/v2/resource/light/${encodeURIComponent(str(c.rid))}`;
   return {
     id: d.id,
@@ -191,8 +194,9 @@ function homeAssistant(d: DeviceEntry): DeviceAdapter {
       const a = (s.attributes ?? {}) as Record<string, any>;
       const st = String(s.state);
       if (st === 'unavailable') throw new DeviceOffline();
+      if (domain === 'lock' && !['locked', 'unlocked', 'locking', 'unlocking', 'open', 'opening'].includes(st)) throw new Error('no-state'); // jammed, unknown
       const out: DeviceState = { power: !['off', 'closed', 'locked', 'unlocked', 'standby'].includes(st) };
-      if (domain === 'lock') out.lock = st === 'locked';
+      if (domain === 'lock') out.lock = st === 'locked' || st === 'unlocking'; // on its way is not there yet
       if (a.brightness != null) out.brightness = Math.round((a.brightness / 255) * 100);
       if (a.color_temp_kelvin != null) out.colorTemp = a.color_temp_kelvin;
       if (a.volume_level != null) out.volume = Math.round(a.volume_level * 100);
@@ -248,6 +252,7 @@ function tasmota(d: DeviceEntry): DeviceAdapter {
     id: d.id,
     async getState() {
       const s = await cmnd('State');
+      if ((s.POWER ?? s.POWER1) === undefined) throw new Error('no-state'); // a warning, or a wrong password
       return {
         power: String(s.POWER ?? s.POWER1) === 'ON',
         ...(s.Dimmer != null ? { brightness: Number(s.Dimmer) } : {}),
@@ -286,6 +291,7 @@ function shelly(d: DeviceEntry): DeviceAdapter {
     async getState(): Promise<DeviceState> {
       const s = gen2 ? await get(`/rpc/${comp}.GetStatus?id=${ch}`) : await get(`/${g1}/${ch}`);
       if (part === 'cover') return { position: Number(s.current_pos) };
+      if ((gen2 ? s.output : s.ison) === undefined) throw new Error('no-state');
       return { power: Boolean(gen2 ? s.output : s.ison), ...(s.brightness != null ? { brightness: Number(s.brightness) } : {}) };
     },
     async invoke(cap, v) {

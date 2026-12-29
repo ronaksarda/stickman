@@ -1,10 +1,10 @@
 {
   "name": "couch",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "A small stickman who lives on your Windows desktop and works it for you, by voice or text.",
   "main": "dist/electron/main.js",
   "license": "MIT",
-  "author": "Couch contributors",
+  "author": "Stick contributors",
   "homepage": "https://ronaksarda.github.io/stickman/",
   "repository": {
     "type": "git",
@@ -17,17 +17,17 @@
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p . --noEmit && tsc -p src --noEmit",
     "test": "vitest run",
+    "yardstick": "tsx scripts/yardstick.ts",
     "installer": "npm run build && npx --yes electron-builder@26.18.0 --win --publish never"
   },
   "dependencies": {
-    "@mastra/core": "^1.79.0",
-    "@sentry/electron": "^8.3.0",
+    "@sentry/electron": "^8.6.0",
     "bonjour-service": "^1.4.4",
     "dotenv": "^18.0.9",
     "mammoth": "^1.13.0",
     "minisearch": "^7.2.0",
     "mongodb": "^7.7.0",
-    "node-ssdp": "^4.0.1",
+    "node-ssdp": "^6.0.0",
     "pdfjs-dist": "^6.4.299",
     "playwright-core": "^1.64.1",
     "zod": "^4.6.7"
@@ -36,6 +36,7 @@
     "@types/node": "^26.6.5",
     "@types/node-ssdp": "^4.0.5",
     "electron": "^45.0.0",
+    "onnxruntime-web": "^1.31.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
@@ -51,10 +52,24 @@
     "files": [
       "dist/**",
       "electron/watch.html",
-      "package.json"
+      "electron/phone.html",
+      "package.json",
+      "!**/*.map",
+      "!node_modules/sentry/**"
+    ],
+    "extraFiles": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
     ],
     "win": {
       "target": "nsis"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
     }
   }
 }

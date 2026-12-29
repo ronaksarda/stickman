@@ -28,8 +28,8 @@ function one(query: string, then?: (d: DeviceEntry) => Item['then']): DeviceEntr
 
 /** Asked for a device that isn't there: say so plainly and offer what he can do instead. */
 export function noDeviceLine(query: string): string {
-  const head = listDevices().length ? "I don't know that one." : 'No smart devices connected right now.';
-  return /\b(lights?|lamps?|bulbs?|leds?)\b/i.test(query) ? `${head} I can dim your screen instead. Say "dim the screen".` : `${head} Turn on Sim home in the tray to try the demo house.`;
+  const head = listDevices().length ? "I don't know that one." : "I can't see any smart devices yet.";
+  return /\b(lights?|lamps?|bulbs?|leds?)\b/i.test(query) ? `${head} I can dim your screen instead. Say "dim the screen".` : `${head} To try pretend ones: right-click me, More settings, Devices, Sim home.`;
 }
 
 export function deviceTarget(query: string): Target | null {
@@ -79,19 +79,19 @@ export async function setOne(d: DeviceEntry, cap: Capability, raw: unknown): Pro
   try {
     a = adapterFor(d);
   } catch (e) {
-    return { ok: false, line: setupLine(e) ?? `The ${d.name} is not set up right.` };
+    return { ok: false, line: setupLine(e) ?? `The ${d.name} needs setup. Remove it in my menu, then add it again.` };
   }
   let value: boolean | number | string;
   try {
     value = clampValue(cap, await relative(a, cap, raw));
   } catch (e) {
-    if (e instanceof DeviceOffline) return { ok: false, line: `The ${d.name} isn't answering.` };
+    if (e instanceof DeviceOffline) return { ok: false, line: `I can't reach the ${d.name}. Is it plugged in?` };
     return { ok: false, line: `That's not a ${capWord(cap)} I understand.` };
   }
   try {
     await timed(a.invoke(cap, value));
   } catch (e) {
-    return { ok: false, line: e instanceof DeviceOffline ? `The ${d.name} isn't answering.` : `The ${d.name} said no.` };
+    return { ok: false, line: e instanceof DeviceOffline ? `I can't reach the ${d.name}. Is it plugged in?` : `The ${d.name} didn't do it. Please ask me once more.` };
   }
   let got: unknown;
   for (const t0 = Date.now(); Date.now() - t0 < 2500; await new Promise((r) => setTimeout(r, 300))) {
@@ -102,10 +102,10 @@ export async function setOne(d: DeviceEntry, cap: Capability, raw: unknown): Pro
       // Sim home devices are pretend: say so, so nobody thinks a real AC just turned off.
       if (close(cap, value, got)) return { ok: true, line: `${d.adapter === 'sim' ? 'Pretend ' : ''}${d.name}: ${capWord(cap)} ${show(value)}.` };
     } catch {
-      return { ok: false, line: `Sent it, but the ${d.name} won't say if it worked.` };
+      return { ok: false, line: `Sent it, but the ${d.name} doesn't tell me if it worked. Can you check?` };
     }
   }
-  return { ok: false, line: `Asked the ${d.name} for ${show(value)}, it says ${show(got)}. Hm.` };
+  return { ok: false, line: `Asked the ${d.name} for ${show(value)}, but it says ${show(got)}. Please ask me once more.` };
 }
 
 function summary(d: DeviceEntry, s: DeviceState): string {
@@ -119,9 +119,9 @@ export const deviceTools: Record<string, Tool<any>> = {
   'device.list': {
     async run(a: { room?: string }) {
       const list = listDevices().filter((d) => !a.room || (d.room ?? '').toLowerCase().includes(a.room.toLowerCase()));
-      if (!list.length) return { say: 'No devices yet.' };
+      if (!list.length) return { say: 'No devices yet. Ask me to look for some.' };
       const items = ids(list.map((d) => ({ kind: 'device' as const, title: d.name, detail: `${d.room ?? ''} · ${d.adapter}`, data: { id: d.id } })));
-      return { items, chosen: items[0], say: `${list.length} devices. Panel's open if you want to look.` };
+      return { items, chosen: items[0], say: `${list.length} devices. They are in the panel.` };
     },
     target: () => null,
   },
@@ -134,7 +134,7 @@ export const deviceTools: Record<string, Tool<any>> = {
         notify(d.id, s);
         return { say: summary(d, s) };
       } catch (e) {
-        return { say: setupLine(e) ?? `The ${d.name} isn't answering.`, sayKind: 'device-offline', failed: true };
+        return { say: setupLine(e) ?? `I can't reach the ${d.name}. Is it plugged in?`, sayKind: 'device-offline', failed: true };
       }
     },
     target: (a) => deviceTarget(a.device),
@@ -143,7 +143,7 @@ export const deviceTools: Record<string, Tool<any>> = {
     // Only reached for confirm-tier sets (unlock, doors, garage): the sheet names the exact device and where it lives.
     async prepare(a: { device: string; capability: Capability; value: unknown }) {
       const d = one(a.device);
-      if (!('id' in d)) throw new ToolError('Which one? Say the exact name.', 'clarify');
+      if (!('id' in d)) throw new ToolError('Which one do you mean? Please say its exact name.', 'clarify');
       const what = a.capability === 'lock' ? (clampValue('lock', a.value) ? 'Lock' : 'Unlock') : `Set ${capWord(a.capability)} to ${show(a.value)} on`;
       return { action: `${what} the ${d.name}`, source: d.room ?? d.kind, dest: d.adapter === 'sim' ? 'sim home' : String(d.config.host ?? d.adapter), size: '-', fingerprint: async () => `${d.id}|${a.capability}|${String(a.value)}` };
     },
@@ -166,7 +166,7 @@ export const deviceTools: Record<string, Tool<any>> = {
   'device.scene': {
     async run(a: { name: string }) {
       const s = getScene(a.name);
-      if (!s) throw new ToolError(`No scene called ${a.name}.`, 'clarify');
+      if (!s) throw new ToolError(`I don't know a scene called ${a.name}. What is its exact name?`, 'clarify');
       const lines: string[] = [];
       for (const step of s[1].slice(0, 6)) {
         // Every scene step is checked again: known device, clamped value, and never a confirm-tier action.
@@ -182,7 +182,7 @@ export const deviceTools: Record<string, Tool<any>> = {
         const res = await setOne(r.device, step.capability, step.value);
         if (!res.ok) lines.push(res.line);
       }
-      return lines.length ? { say: `Scene ran, mostly. ${lines.join(' ')}`, failed: true } : { say: `${s[0]}. Done.` };
+      return lines.length ? { say: `Most of the scene worked. ${lines.join(' ')}`, failed: true } : { say: `${s[0]}. Done.` };
     },
     target: (a) => {
       const first = getScene(a.name)?.[1][0];
@@ -191,18 +191,18 @@ export const deviceTools: Record<string, Tool<any>> = {
   },
   'device.discover': {
     async run() {
-      if (!rt.settings().lanDiscovery) throw new ToolError("Turn on 'Look for real devices on my network' in setup first.", 'refuse');
+      if (!rt.settings().lanDiscovery) throw new ToolError("Please allow it first: AI keys and setup, 'Look for real devices on my network'.", 'refuse');
       const found = await discover();
-      if (!found.length) return { say: 'Nothing new on the network. Or it is hiding.' };
-      return { items: ids(found.map((f) => ({ kind: 'found' as const, title: f.name, detail: `${f.kind} · ${f.host}`, data: { ...f } }))), say: `Found ${found.length}. Say which to add.` };
+      if (!found.length) return { say: 'I found nothing new. Is it switched on, and on this Wi-Fi?' };
+      return { items: ids(found.map((f) => ({ kind: 'found' as const, title: f.name, detail: `${f.kind} · ${f.host}`, data: { ...f } }))), say: `Found ${found.length}. Which one shall I add?` };
     },
   },
   'device.add': {
     async prepare(a: { ref: string; name: string; room?: string }, ctx) {
-      if (!rt.settings().lanDiscovery) throw new ToolError("Turn on 'Look for real devices on my network' in setup first.", 'refuse');
+      if (!rt.settings().lanDiscovery) throw new ToolError("Please allow it first: AI keys and setup, 'Look for real devices on my network'.", 'refuse');
       const f = foundOf(a.ref, ctx);
       await guardLanHost(f.host).catch(() => {
-        throw new ToolError('That address is not on your home network. No.', 'refuse');
+        throw new ToolError('That address is outside your home network, so I leave it alone.', 'refuse');
       });
       return { action: `Add ${f.kind} device "${a.name}"`, source: `host ${f.host}`, dest: 'devices.json', size: '-', fingerprint: async () => `${f.kind}|${f.host}` };
     },
@@ -215,7 +215,7 @@ export const deviceTools: Record<string, Tool<any>> = {
         const cert = await readBridgeCert(f.host);
         const cfg = { host: f.host, pin: cert.pin, ca: cert.ca };
         const key = await huePair(cfg);
-        if (!key) throw new ToolError('Press the button on the Hue bridge, then ask me again.', 'clarify');
+        if (!key) throw new ToolError('Please press the button on the Hue bridge, then ask me again.', 'clarify');
         // Each light on the bridge becomes a device. Names from the bridge are data, used only as names.
         const lights = ((await hueRequest({ ...cfg, key }, 'GET', '/clip/v2/resource/light')) as { data?: { id: string; metadata?: { name?: string } }[] }).data ?? [];
         // Same bridge added again (new IP after a router reboot): replace its lights instead of doubling every one.
@@ -230,19 +230,19 @@ export const deviceTools: Record<string, Tool<any>> = {
         addDevice({ ...base, id: `shelly-${slug}`, name: a.name, kind: 'plug', adapter: 'shelly', config: { host: f.host, gen, channel: 0 }, capabilities: ['power'] });
         return { say: `Added ${a.name}. Gen ${gen} Shelly.` };
       }
-      if (f.kind === 'homeassistant') return { say: 'Home Assistant needs a token and entity ids. Put them in devices.json, I am not typing that.', failed: true };
-      return { say: "I don't know how to drive that one. Add it to devices.json as generic-http.", failed: true };
+      if (f.kind === 'homeassistant') return { say: 'Home Assistant needs a token and entity ids. Please put them in devices.json yourself.', failed: true };
+      return { say: "I can't control that one by myself. You can add it to devices.json as generic-http.", failed: true };
     },
   },
   'device.remove': {
     async prepare(a: { device: string }) {
       const d = one(a.device);
-      if (!('id' in d)) throw new ToolError('Which one? Say the exact name.', 'clarify');
+      if (!('id' in d)) throw new ToolError('Which one do you mean? Please say its exact name.', 'clarify');
       return { action: `Remove device "${d.name}"`, source: `${d.adapter}${d.config.host ? ` at ${String(d.config.host)}` : ''}`, dest: '(removed from devices.json)', size: '-', fingerprint: async () => JSON.stringify(d) };
     },
     async run(a: { device: string }) {
       const d = one(a.device);
-      if (!('id' in d)) throw new ToolError('Which one? Say the exact name.', 'clarify');
+      if (!('id' in d)) throw new ToolError('Which one do you mean? Please say its exact name.', 'clarify');
       removeDevice(d.id);
       return { say: `Forgot the ${d.name}.` };
     },
@@ -251,6 +251,6 @@ export const deviceTools: Record<string, Tool<any>> = {
 
 function foundOf(r: string, ctx: Ctx): Found {
   const it = ref(r, ctx);
-  if (it.kind !== 'found') throw new ToolError('That is not something I discovered.', 'refuse');
+  if (it.kind !== 'found') throw new ToolError('I have not found that one yet. Ask me to look for devices first.', 'refuse');
   return it.data as unknown as Found;
 }

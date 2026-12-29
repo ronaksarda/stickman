@@ -1,10 +1,10 @@
 # Smart home
 
-No smart home? Turn on **Sim home** in the tray, under Devices. It is a pretend living room with a lamp, a fan, an AC and a TV.
+No smart home? Turn on **Sim home** in his menu, under More settings, Devices. It is a pretend living room with a lamp, a fan, an AC and a TV.
 
 Real devices work over your home network only: Philips Hue, Home Assistant, Shelly, Tasmota, or any plain HTTP device.
 
-1. **Find it.** Turn on "Look for real devices on my network" in the tray, then say *"look for devices"* and *"add the second one as kitchen lamp"*. A confirm sheet shows the exact LAN address. A Hue bridge asks you to press its button first. Or add an entry to `%APPDATA%\couch\devices.json` by hand.
+1. **Find it.** Right-click the icon near the clock, open "AI keys and setup...", turn on "Look for real devices on my network", then say *"look for devices"* and *"add the second one as kitchen lamp"*. A confirm sheet shows the exact LAN address. A Hue bridge asks you to press its button first. Or add an entry to `%APPDATA%\couch\devices.json` by hand.
 2. **Set the adapter.** Swapping a Sim home device for a real one is one field: change `"adapter": "sim"` to `"hue"`, `"homeassistant"`, `"shelly"`, `"tasmota"` or `"generic-http"`, and fill in `config`. For example, the lamp on a generic HTTP plug:
 
    ```json

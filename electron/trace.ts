@@ -1,3 +1,5 @@
+// Error reports, only if you set up Sentry yourself. Most of this file throws things away, so that nothing private is ever sent.
+//
 // Sentry, main process only. One trace per request, one span per workflow step, plus drive and tool spans.
 // Only tool/step names, durations and error types leave: text, paths, URLs and device names are scrubbed.
 import * as Sentry from '@sentry/electron/main';

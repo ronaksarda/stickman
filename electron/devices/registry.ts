@@ -1,3 +1,5 @@
+// Lamps and other smart things at home: which ones there are, and which one you mean when you say "the kitchen light".
+//
 // Device registry: userData/devices.json + scenes.json. Name resolution happens here, in code.
 // The model only ever supplies a spoken query string; hosts and URLs come from this file only.
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -6,7 +8,6 @@ import { z } from 'zod';
 import { CAPABILITIES, type Capability } from '../policy';
 
 export const ADAPTERS = ['sim', 'generic-http', 'hue', 'homeassistant', 'tasmota', 'shelly'] as const;
-export type AdapterKind = (typeof ADAPTERS)[number];
 
 const Entry = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
@@ -72,17 +73,32 @@ export const SIM_DEVICES: DeviceEntry[] = [
 function readJson(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    keepCopy(file); // a comma too many must not cost the user their devices
+    return null;
+  }
+}
+
+function keepCopy(file: string) {
+  try {
+    copyFileSync(file, `${file}.bak`);
   } catch {
-    return undefined;
+    // a full disk must not stop the start
   }
 }
 
 function writeJson(file: string, data: unknown) {
-  writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
-  renameSync(file + '.tmp', file);
+  try {
+    writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
+    renameSync(file + '.tmp', file);
+  } catch (e) {
+    console.error('[couch] could not save the devices:', (e as NodeJS.ErrnoException).code); // a full disk must not stop the start
+  }
 }
 
-export function initRegistry(userData: string) {
+/** Returns a line for the user when a file of theirs could not be read. */
+export function initRegistry(userData: string): string | null {
   dir = userData;
   const raw = readJson(join(dir, 'devices.json'));
   const parsed = z.array(Entry).safeParse(raw);
@@ -92,7 +108,7 @@ export function initRegistry(userData: string) {
   } else if (parsed.success) devices = parsed.data;
   else {
     // A bad hand edit must not be lost: keep a copy, since the next add/remove writes back the valid entries only.
-    copyFileSync(join(dir, 'devices.json'), join(dir, 'devices.json.bak'));
+    keepCopy(join(dir, 'devices.json'));
     devices = (Array.isArray(raw) ? raw : []).flatMap((d) => {
       const e = Entry.safeParse(d);
       return e.success ? [e.data] : [];
@@ -103,6 +119,8 @@ export function initRegistry(userData: string) {
   if (rawScenes === undefined) writeJson(join(dir, 'scenes.json'), DEFAULT_SCENES);
   const s = z.record(z.string(), Scene).safeParse(rawScenes ?? DEFAULT_SCENES);
   scenes = s.success ? s.data : {};
+  const broken = [raw === null && 'devices.json', rawScenes === null && 'scenes.json'].filter(Boolean).join(' and ');
+  return broken ? `I can't read ${broken}, there is a typing mistake in it. I kept a copy ending in .bak.` : null;
 }
 
 let simVisible = true;
@@ -132,6 +150,7 @@ const words = (s: string) =>
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((w) => w && !FILLER.has(w));
+const ROOMS = new Set(['kitchen', 'bedroom', 'bathroom', 'living', 'hall', 'hallway', 'office', 'study', 'balcony', 'garden', 'kid', 'guest', 'dining']);
 const singular = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 
 function editDistance(a: string, b: string): number {
@@ -154,6 +173,7 @@ function score(query: string[], d: DeviceEntry): number {
   let best = 0;
   for (const cand of [d.name, ...d.aliases]) {
     const c = [...words(cand), ...words(d.room ?? ''), singular(d.kind)];
+    if (query.some((q) => ROOMS.has(singular(q)) && !c.some((x) => tokenMatch(q, x)))) continue; // another room was named
     const own = words(cand);
     const hit = query.filter((q) => c.some((x) => tokenMatch(q, x))).length / query.length;
     const exact = own.join(' ') === query.map(singular).join(' ') || own.join(' ') === query.join(' ');

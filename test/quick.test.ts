@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { judgeStep, quickSteps } from '../electron/policy';
+import { judgeStep, quickSteps, reminder, toAgent } from '../electron/policy';
 
 describe('instant commands (no brain call)', () => {
   it('player', () => {
@@ -60,7 +60,22 @@ describe('instant commands (no brain call)', () => {
 
   it('timers and notes', () => {
     expect(quickSteps('set a timer for 10 minutes')).toEqual([{ tool: 'timer.set', args: { minutes: 10, label: 'Timer' } }]);
+    expect(quickSteps('set a timer for 30 seconds')).toEqual([{ tool: 'timer.set', args: { minutes: 0.5, label: 'Timer' } }]);
+    const at = (t: string, h = 8) => reminder(t, new Date(2026, 11, 29, h, 0))?.args; // a Tuesday
+    expect(at('Remind me to call Mom tomorrow at 5 pm')).toEqual({ at: '2026-12-30T17:00', repeat: 'none', label: 'call Mom', step: null });
+    expect(at('every day at 9 remind me to take my BP medicine', 10)).toEqual({ at: '2026-12-30T09:00', repeat: 'daily', label: 'take my BP medicine', step: null });
+    expect(at('remind me every evening at 8 to lock the shop')).toMatchObject({ at: '2026-12-29T20:00', repeat: 'daily' });
+    expect(at('remind me about the rent at 10:30 am every weekday', 11)).toMatchObject({ at: '2026-12-30T10:30', repeat: 'weekdays', label: 'the rent' });
+    for (const t of ['remind me to call Mom', 'remind me at 5 to call Mom', 'remind me to call Mom on Friday at 5 pm', 'remind me at 9 am to call Mom and open Spotify', 'remind me to buy 12 eggs', 'every day at 9 open Spotify']) expect(at(t), t).toBeUndefined();
+    expect(at('remind me at 9 to call Mom', 10)).toBeUndefined(); // over already: not guessed
+    expect(quickSteps('set a timer for 1 minute for my chai')).toEqual([{ tool: 'timer.set', args: { minutes: 1, label: 'my chai' } }]);
+    expect(toAgent([{ tool: 'schedule.add', args: { at: '2026-12-30T09:00', repeat: 'daily', label: 'medicine', step: { tool: 'agent.do', args: { goal: 'show it' } } } }], 'remind me daily for the medicine')[0].args.step).toBeNull();
+    expect(quickSteps('cancel the timer')).toEqual([{ tool: 'schedule.cancel', args: {} }]);
+    expect(quickSteps('stop my tea reminder')).toEqual([{ tool: 'schedule.cancel', args: { label: 'tea' } }]);
+    expect(quickSteps('show my reminders')).toEqual([{ tool: 'schedule.list', args: {} }]);
     expect(quickSteps('remind me in 2 hours to call mom')).toEqual([{ tool: 'timer.set', args: { minutes: 120, label: 'call mom' } }]);
+    expect(quickSteps('remind me in 1 minute to call dad and what is 18 percent of 2450')).toBeNull();
+    expect(quickSteps('remind me in 5 minutes to buy milk and eggs')).toHaveLength(1);
     expect(quickSteps('take a note buy milk')).toEqual([{ tool: 'note.add', args: { text: 'buy milk' } }]);
     expect(quickSteps('Note: call the plumber.')).toEqual([{ tool: 'note.add', args: { text: 'call the plumber.' } }]);
   });
@@ -114,4 +129,16 @@ describe('search then do it, no extra round', () => {
     const opened = [...file, { tool: 'file.open' as const, args: { ref: '$prev' } }];
     expect(addOpen(opened, 'open it in chrome').at(-1)).toEqual({ tool: 'file.open', args: { ref: '$prev', browser: true } });
   });
+});
+
+it('a total is worked out by the agent, and "turn it into a table" does not end at the open file', () => {
+  const search = { tool: 'file.search', args: { keywords: ['x'] } } as const;
+  const read = { tool: 'file.read', args: { ref: '$prev', question: 'q' } } as const;
+  const show = { tool: 'file.open', args: { ref: '$prev' } } as const;
+  const does = (steps: Parameters<typeof toAgent>[0], t: string) => toAgent(steps, t).map((s) => s.tool).join();
+  expect(does([search, read], 'kal ki bikri kitni hui sales.csv me')).toBe('agent.do');
+  expect(does([search, read], 'what is the total of yesterday in sales')).toBe('agent.do');
+  expect(does([search, read], 'what does the lease say about pets')).toBe('file.search,file.read');
+  expect(does([search, show], 'turn price list.txt into a clean table file')).toBe('agent.do');
+  expect(does([search, show], 'open the total budget file')).toBe('file.search,file.open');
 });

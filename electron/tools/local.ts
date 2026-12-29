@@ -1,3 +1,6 @@
+// Small things on this PC: open an app, brightness, volume, lock, clipboard.
+// Finding out what is open already happens in goto.ts. This file only knows what is installed, and the well-known websites.
+//
 // Small local tools: screen dim overlay, app launch, note, clipboard.
 import { app, BrowserWindow, clipboard, screen, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
@@ -47,6 +50,8 @@ app.on('before-quit', () => dim(0));
 
 const ps = (cmd: string, timeout = 6000) =>
   new Promise<string>((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout, windowsHide: true }, (e, out) => (e ? rej(e) : res(String(out).trim()))));
+/** 173 mute, 174 down, 175 up, 178 stop, 179 play or pause. */
+export const pressKeys = (...keys: number[]) => ps(`$w = New-Object -ComObject WScript.Shell; ${keys.join(',')} | ForEach-Object { $w.SendKeys([char]$_) }`);
 const WMI = '-Namespace root/WMI -ClassName';
 
 async function brightness(level: number | 'up' | 'down'): Promise<{ level: number; real: boolean }> {
@@ -67,7 +72,7 @@ async function brightness(level: number | 'up' | 'down'): Promise<{ level: numbe
   }
 }
 
-// ---------- app.launch: Start Menu shortcuts, cached ----------
+// ---------- installed apps: Start Menu shortcuts, cached ----------
 
 // Store apps (WhatsApp, Teams, Spotify...) have no shortcut file; Windows lists them with an app id. That list takes 5 to 25
 // seconds, so the last one is kept on disk and used at once, while a new one is made in the background.
@@ -116,33 +121,42 @@ export async function listApps(fresh = false): Promise<App[]> {
 
 const STORE = 'shell:AppsFolder\\';
 
-const SITES: Record<string, string> = {
-  youtube: 'https://www.youtube.com/',
-  'youtube music': 'https://music.youtube.com/',
-  'yt music': 'https://music.youtube.com/',
-  spotify: 'https://open.spotify.com/',
-  gmail: 'https://mail.google.com/',
-  netflix: 'https://www.netflix.com/',
-  chatgpt: 'https://chatgpt.com/',
-  whatsapp: 'https://web.whatsapp.com/',
-  instagram: 'https://www.instagram.com/',
-  google: 'https://www.google.com/',
-  slack: 'https://app.slack.com/client',
-  discord: 'https://discord.com/app',
-  telegram: 'https://web.telegram.org/',
-  messenger: 'https://www.messenger.com/',
-  linkedin: 'https://www.linkedin.com/',
-  github: 'https://github.com/',
-  'google calendar': 'https://calendar.google.com/',
-  'google docs': 'https://docs.google.com/',
+/** tabs = what the browser writes on its tab. "..." stands for anything. */
+export type Site = { url: string; tabs: string[] };
+const YT_MUSIC: Site = { url: 'https://music.youtube.com/', tabs: ['YouTube Music', '... - YouTube Music', '... | YouTube Music', 'YouTube Music - ...'] };
+
+// Things people call an app that are really a website. Record<string, Site> = a list of pairs, name and website.
+const CALENDAR: Site = { url: 'https://calendar.google.com/', tabs: ['Google Calendar', 'Google Calendar - ...', '... - Google Calendar'] };
+
+export const SITES: Record<string, Site> = {
+  youtube: { url: 'https://www.youtube.com/', tabs: ['YouTube', '... - YouTube'] },
+  'youtube music': YT_MUSIC,
+  'yt music': YT_MUSIC,
+  spotify: { url: 'https://open.spotify.com/', tabs: ['Spotify', 'Spotify - ...', '... | Spotify'] },
+  gmail: { url: 'https://mail.google.com/', tabs: ['Gmail', '... - Gmail'] },
+  netflix: { url: 'https://www.netflix.com/', tabs: ['Netflix', '... - Netflix'] },
+  chatgpt: { url: 'https://chatgpt.com/', tabs: ['ChatGPT', 'ChatGPT - ...', '... - ChatGPT'] },
+  whatsapp: { url: 'https://web.whatsapp.com/', tabs: ['WhatsApp', 'WhatsApp Web'] },
+  instagram: { url: 'https://www.instagram.com/', tabs: ['Instagram', '... • Instagram photos and videos'] },
+  google: { url: 'https://www.google.com/', tabs: ['Google'] },
+  slack: { url: 'https://app.slack.com/client', tabs: ['Slack', '... - Slack', '... | Slack'] },
+  discord: { url: 'https://discord.com/app', tabs: ['Discord', 'Discord | ...'] },
+  telegram: { url: 'https://web.telegram.org/', tabs: ['Telegram', 'Telegram Web'] },
+  messenger: { url: 'https://www.messenger.com/', tabs: ['Messenger', 'Messenger | ...', '... | Messenger'] },
+  linkedin: { url: 'https://www.linkedin.com/', tabs: ['LinkedIn', '... | LinkedIn'] },
+  github: { url: 'https://github.com/', tabs: ['GitHub', '... · GitHub'] },
+  'google calendar': CALENDAR,
+  calendar: CALENDAR,
+  'google docs': { url: 'https://docs.google.com/', tabs: ['Google Docs', '... - Google Docs'] },
 };
 
-const n = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Make two names comparable: small letters, no signs. "YouTube-Music!" becomes "youtube music".
+export const n = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 type App = { name: string; path: string };
 
 /** Find an app by the name people say, or a known web app. Several matches are returned, not guessed. */
-async function findApp(name: string): Promise<{ app: App } | { many: App[] } | { site: string } | { none: true }> {
+export async function findApp(name: string): Promise<{ app: App } | { many: App[] } | { site: string } | { none: true }> {
   const q = n(name);
   if (!q) return { none: true };
   const match = (list: App[]) => {
@@ -154,7 +168,7 @@ async function findApp(name: string): Promise<{ app: App } | { many: App[] } | {
   const uniq = [...new Map(hits.map((h) => [n(h.name), h])).values()];
   if (uniq.length > 1) return { many: uniq };
   // Web apps people call "apps": no Start Menu entry, so open the site. Fixed list, never a URL from the model.
-  return uniq.length ? { app: uniq[0] } : SITES[q] ? { site: SITES[q] } : { none: true };
+  return uniq.length ? { app: uniq[0] } : SITES[q] ? { site: SITES[q].url } : { none: true };
 }
 
 /** "Open Spotify": an installed app he already knows by exactly that name. No brain needed. */
@@ -163,64 +177,20 @@ export const knowsApp = (name: string) => apps?.some((a) => n(a.name) === n(name
 /** The address of a full https link, or of a well-known site that has no app installed here. */
 export function siteUrl(name: string): string | null {
   if (/^https:/i.test(name)) return URL.canParse(name) ? new URL(name).href : null;
-  return apps?.some((a) => n(a.name).split(' ').includes(n(name)) || n(a.name) === n(name)) ? null : (SITES[n(name)] ?? null);
-}
-
-let browserCmd: string | undefined; // how Windows starts the default browser
-
-/** A site for him gets a window of its own, so the tab the user is looking at stays. */
-async function ownWindow(url: string) {
-  browserCmd ??= await ps(
-    "$id = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice').ProgId; (Get-ItemProperty \"Registry::HKEY_CLASSES_ROOT\\$id\\shell\\open\\command\").'(default)'",
-  ).catch(() => undefined);
-  const exe = /^"([^"]+\.exe)"/i.exec(browserCmd ?? '')?.[1] ?? '';
-  const flag = /\\firefox\.exe$/i.test(exe) ? '-new-window' : /\\(chrome|msedge|brave|vivaldi|opera)\.exe$/i.test(exe) ? '--new-window' : '';
-  if (!flag) return shell.openExternal(url);
-  spawn(exe, [flag, url], { detached: true, stdio: 'ignore' }).on('error', () => void shell.openExternal(url)).unref();
-}
-
-/** For the agent loop: open it, or say why not. */
-export async function openApp(name: string): Promise<{ opened: string } | { many: string[] } | { none: true }> {
-  if (/^https:/i.test(name)) {
-    const url = siteUrl(name);
-    if (!url) return { none: true };
-    await ownWindow(url);
-    return { opened: new URL(url).hostname };
-  }
-  const r = await findApp(name);
-  if ('many' in r) return { many: r.many.map((x) => x.name) };
-  if ('none' in r) return r;
-  if ('site' in r) await ownWindow(r.site);
-  else await launch(r.app.path);
-  return { opened: 'app' in r ? r.app.name : name };
+  return apps?.some((a) => n(a.name).split(' ').includes(n(name)) || n(a.name) === n(name)) ? null : (SITES[n(name)]?.url ?? null);
 }
 
 export const localTools: Record<string, Tool<any>> = {
   'screen.dim': {
     async run(a: { level: number }) {
       const l = dim(a.level);
-      return { say: l === 0 ? 'Lights back. Squint responsibly.' : `Dimmed to ${l} percent. Better?` };
+      return { say: l === 0 ? 'The screen is bright again.' : `Dimmed to ${l} percent. Better?` };
     },
   },
   'screen.brightness': {
     async run(a: { level: number | 'up' | 'down' }) {
       const b = await brightness(a.level);
-      return { say: b.real ? `Brightness ${b.level} percent.` : `This monitor won't let me, so I faked it. ${b.level} percent.` };
-    },
-  },
-  'app.launch': {
-    async run(a: { name: string }, ctx) {
-      const r = await findApp(a.name);
-      // "It's an app on my desktop": then the website is the wrong answer.
-      if ('none' in r || ('site' in r && /\b(desktop app|(app|installed) on (my|the|this) (pc|desktop|laptop|computer)|not (in )?(the |my )?(browser|website|web))\b/i.test(ctx.userText))) throw new ToolError(`Can't find ${a.name} on this PC.`);
-      if ('site' in r) {
-        await shell.openExternal(r.site);
-        return { say: `Opening ${a.name} in your browser.` };
-      }
-      // Several match: the shortest name is the app itself, the longer ones are its helpers.
-      const hit = 'many' in r ? [...r.many].sort((x, y) => Number(n(y.name).startsWith(n(a.name))) - Number(n(x.name).startsWith(n(a.name))) || x.name.length - y.name.length)[0] : r.app;
-      await launch(hit.path);
-      return { say: `Opening ${hit.name}.` };
+      return { say: b.real ? `Brightness ${b.level} percent.` : `I can't change this monitor, so I dimmed the picture. ${b.level} percent.` };
     },
   },
   'system.volume': {
@@ -234,7 +204,7 @@ export const localTools: Record<string, Tool<any>> = {
   'system.lock': {
     async run() {
       spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref();
-      return { say: 'Locked. Nobody touches my PC.' };
+      return { say: 'Locked. See you soon.' };
     },
   },
   'system.sleep': {
@@ -244,22 +214,22 @@ export const localTools: Record<string, Tool<any>> = {
     async run() {
       // Wait a few seconds: the reply must reach the watch before the Wi-Fi goes down.
       setTimeout(() => void ps("Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)").catch(() => undefined), 3000);
-      return { say: 'Going to sleep. Finally, a good idea.' };
+      return { say: 'Good night. The PC goes to sleep now.' };
     },
   },
   'note.add': {
     async run(a: { text: string }) {
-      const dir = join(app.getPath('documents'), 'Couch');
+      const dir = join(app.getPath('documents'), 'Stick');
       await mkdir(dir, { recursive: true });
       const stamp = new Date().toLocaleString('sv-SE').slice(0, 16);
       // .txt, not .md: Notepad asks "Open file from an untrusted source?" for every markdown file it is handed.
       const file = join(dir, 'notes.txt');
-      // One-time move of notes kept as notes.md; never over an existing notes.txt.
-      if (await access(file).then(() => false, () => true)) await rename(join(dir, 'notes.md'), file).catch(() => undefined);
+      // One-time move of the notes from the folder with his old name; never over an existing notes.txt.
+      if (await access(file).then(() => false, () => true)) await rename(join(dir, '..', 'Couch', 'notes.txt'), file).catch(() => undefined);
       await appendFile(file, `- ${stamp} ${a.text.replace(/\r?\n/g, ' ')}\n`);
       // Open it in Windows Notepad so the note is right there on screen. (Sticky Notes has no way for apps to add notes.)
       spawn('notepad.exe', [file], { detached: true, stdio: 'ignore', windowsHide: false }).on('error', () => undefined).unref();
-      return { say: 'Wrote it down. It is in Notepad.' };
+      return { say: 'I wrote it down. It is in Notepad.' };
     },
   },
   'clipboard.copy': {
@@ -274,7 +244,7 @@ export const localTools: Record<string, Tool<any>> = {
         return { say: 'Copied the link.' };
       }
       const g = await guardPath(String(it.data.path), rt.settings().roots, { exactNamed: true });
-      if (!g.ok) throw new ToolError("That one's off limits.", 'refuse');
+      if (!g.ok) throw new ToolError('That one may be private, so I leave it. You can open it yourself.', 'refuse');
       clipboard.writeText(g.real);
       return { say: 'Path copied.' };
     },
@@ -283,8 +253,8 @@ export const localTools: Record<string, Tool<any>> = {
 
 /** Only paths and ids from our own Start Menu scan are ever launched. */
 export async function launch(path: string) {
-  if (!(await listApps()).some((x) => x.path === path)) throw new ToolError('Not an app I know.', 'refuse');
+  if (!(await listApps()).some((x) => x.path === path)) throw new ToolError("I don't know that app. What is its exact name?", 'refuse');
   if (path.startsWith(STORE)) return void spawn('explorer.exe', [path], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
   const err = await shell.openPath(path);
-  if (err) throw new ToolError("Windows wouldn't start it.");
+  if (err) throw new ToolError("Windows couldn't start it. Please ask me once more.");
 }
