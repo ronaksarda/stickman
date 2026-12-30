@@ -3,7 +3,7 @@
 //
 // agent.do: the agent loop wired to real Windows hands. He works in his own window behind the user's: no mouse, no focus.
 // Only a few old-style controls need the window in front; then he borrows it for a moment, while the user touches nothing.
-import { app, nativeImage, screen, shell, type Rectangle, powerMonitor } from 'electron';
+import { app, nativeImage, screen, type Rectangle, powerMonitor } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import { people } from '../people';
 import { COUNTS, guardPath, guardUrl, isHowTo, type SceneEl } from '../policy';
 import { cover } from '../props';
 import * as page from './browser';
-import { findTab, names, newTab, siteOf, windowOf } from './goto';
+import { findTab, goToPage, names, newTab, siteOf, windowOf } from './goto';
 import { findApp, launch, listApps, siteUrl } from './local';
 import { rt, ToolError, type Tool } from './rt';
 import { runCommand, setThat } from './shell';
@@ -471,8 +471,7 @@ export async function folderFor(asked: string): Promise<string | undefined> {
     if (tables.length && (!cloud || rt.settings().sendFileContents)) {
       const texts = await Promise.all(tables.map((f) => readFile(join(path, f), 'utf8').then((t) => t.slice(0, 2000))));
       if (texts.some(isStatement)) return;
-      const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
-      heads = (await runCommand(tables.map((f) => `'== ${f.replace(/'/g, "''")}'; Read-Table ${q(join(path, f))} | Select-Object -First 3 | Format-Table -AutoSize | Out-String -Width 200`).join('; '), AbortSignal.timeout(15_000)).catch(() => ({ out: '' }))).out;
+      heads = (await runCommand(tables.map((f) => `${b64(`== ${f}`)}; Read-Table (${b64(join(path, f))}) | Select-Object -First 3 | Format-Table -AutoSize | Out-String -Width 200`).join('; '), AbortSignal.timeout(15_000)).catch(() => ({ out: '' }))).out;
     }
     return `${path} holds ${files.length} files: ${files.slice(0, 40).join(', ')}${files.length > 40 ? ', ...' : ''}${heads ? `\nLooked into already with Read-Table, no need to look again:\n${heads.slice(0, 5000)}` : ''}`;
   }
@@ -540,7 +539,7 @@ export const handsTools: Record<string, Tool<any>> = {
           },
           confirm: async (what, where, why) => {
             const pic = await shot().catch(() => null); // so the user can check who it goes to
-            return rt.ask({ action: what, why, source: where || 'Screen', dest: '-', size: '-', image: what.startsWith('Run: ') ? undefined : pic?.preview }, ctx.signal);
+            return rt.ask({ action: what, why, source: where || 'Screen', dest: '-', size: '-', image: what.startsWith('Run: ') ? undefined : pic?.preview }, ctx.signal, { ms: 10 * 60_000 }); // they are busy with their own work: the question waits for them
           },
           handOver: async (what, where) => {
             const user = front(await stack());
@@ -577,7 +576,7 @@ export const handsTools: Record<string, Tool<any>> = {
         }
         shown = !!(out.pointing || out.show);
         if (out.pointing) stay = 8000;
-        else if (out.show && target === page.PAGE) await shell.openExternal(page.pageUrl()); // a page they want to see belongs in their own browser
+        else if (out.show && target === page.PAGE) await goToPage(page.pageUrl()); // a page they want to see belongs in their own browser
         // Busy somewhere else: the window stays behind theirs, nothing jumps in front of someone who is typing.
         else if (out.show && powerMonitor.getSystemIdleTime() >= 3) await show();
         const asks = !out.ok && !out.declined && out.say.trim().endsWith('?');

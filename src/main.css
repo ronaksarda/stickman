@@ -128,12 +128,14 @@ body.beside.chat-right .bubble {
   grid-template-columns: 26px 26px;
   gap: 6px;
   opacity: 0;
+  pointer-events: none; /* what nobody sees must not take a click */
   transition: opacity 0.15s;
 }
 
 body.near .tools,
 .tools:focus-within {
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* The chat is on that side: his buttons go to the other one. */

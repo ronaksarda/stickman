@@ -94,6 +94,7 @@ if (process.versions.electron) {
   };
   const speech = wav('speech.wav', "<break time='1000ms'/>Set a timer<break time='1200ms'/>for ten minutes<break time='9000ms'/>");
   const slow = wav('slow.wav', "<break time='1000ms'/>Set a timer<break time='2600ms'/>for ten minutes<break time='9000ms'/>");
+  const story = wav('story.wav', "<break time='1000ms'/>" + 'I was thinking about the trip we want to make with the whole family next summer<break time=\'1900ms\'/>'.repeat(6) + "<break time='9000ms'/>");
   const quiet = wav('quiet.wav', "<break time='9000ms'/><break time='9000ms'/>");
   const text = 'Set a timer for 10 minutes.';
   const cases = [
@@ -106,6 +107,7 @@ if (process.versions.electron) {
     { name: '"hey stick, open" and the rest after a pause', mic: speech, wake: true, text, whole: 'Hey stick, listen', ms: 24_000, check: (l) => [['both halves together', l.some((x) => x.you === `listen ${text}`)], ['one microphone, not two', l.filter((x) => x.sent).length === 1 && l.find((x) => x.sent).sent < 7]] },
     { name: 'the TV says something like his name', mic: speech, wake: true, text, whole: 'So the stick is new', ms: 20_000, check: (l) => [['nothing shows, nothing is sent on', !l.some((x) => x.line || x.you || x.t2 === 'Listening...')]] },
     { name: 'the key held down, with a long pause to think', mic: slow, text, hold: 6800, check: (l) => [['the pause did not end it, both halves arrived', l.find((x) => x.sent)?.sent > 4.5], ['the answer starts when the key goes up, not 1.4 s later', l.find((x) => x.sent)?.ms0 - l.find((x) => x.up)?.ms0 < 700], ['understood', l.some((x) => x.you === text)]] },
+    { name: 'a long story with pauses, longer than half a minute', mic: story, text, ms: 58_000, check: (l) => [['all of it arrived, in one piece', l.filter((x) => x.sent).length === 1 && l.find((x) => x.sent).sent > 33], ['understood', l.some((x) => x.you === text)]] },
   ];
   const at = (l, w) => l.find((x) => x.t2 === w)?.t ?? Infinity;
   let bad = 0;
@@ -120,7 +122,7 @@ if (process.versions.electron) {
       const log = join(data, 'log.jsonl');
       fs.writeFileSync(log, '');
       const env = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, ProgramData: process.env.ProgramData, ELEVENLABS_API_KEY: 'test-key', ...(process.env.VITE_DEV_SERVER_URL && { VITE_DEV_SERVER_URL: process.env.VITE_DEV_SERVER_URL }), STICK_CASE: JSON.stringify({ ...rest, log }) };
-      const r = spawnSync(join(repo, 'node_modules/electron/dist/electron.exe'), ['-r', __filename, pack, `--user-data-dir=${data}`, '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${c.mic}%noloop`], { env, encoding: 'utf8', timeout: 60_000 });
+      const r = spawnSync(join(repo, 'node_modules/electron/dist/electron.exe'), ['-r', __filename, pack, `--user-data-dir=${data}`, '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${c.mic}%noloop`], { env, encoding: 'utf8', timeout: 75_000 });
       const l = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((s) => JSON.parse(s)).map((x) => ({ ...x, t2: x.text, you: x.you ?? undefined }));
       // the "t" of an event and the "t" of the clock share a name: the event wins in the file, so tell them apart here
       const nice = l.map((x) => (x.to ? { ...x, you: x.to.startsWith('results') && x.t === 'you' ? x.text : undefined, off: x.t === 'listen' && x.on === false, t: x.ms0 } : x));

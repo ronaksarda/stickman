@@ -39,6 +39,7 @@ Stick has no server of his own. He talks straight from your PC to the services y
 | What he learned: recipes, failures, your corrections (`learned.json`) | Gemma, only the parts that fit a request | On use. "Forget me" deletes it. |
 | Address of a file you want to download | The website itself | After you tap Yes. |
 | Video ids of search results | YouTube, for the small pictures | When videos or songs are shown. |
+| The question "is there a newer version?" | GitHub, with nothing about you | Once a day, only in the installed app |
 | Device commands | Devices on your home network only | When you ask. Hosts must be private LAN addresses. |
 
 Never stored in the cloud: file paths, file names, file contents, request text, web addresses, device names, API keys.

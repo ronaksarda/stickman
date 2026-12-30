@@ -14,11 +14,11 @@ function stopsAt(talks: [from: number, to: number][], opts: { wait?: number; sur
 }
 
 describe('he lets you finish', () => {
-  it('stops 1.4 seconds after the last word, not before', () => {
-    const { at, spoke } = stopsAt([[0.5, 3]]);
+  it('a short order: stops 1.4 seconds after the last word, not before', () => {
+    const { at, spoke } = stopsAt([[0.5, 1.9]]);
     expect(spoke).toBe(true);
-    expect(at).toBeGreaterThan(4.3);
-    expect(at).toBeLessThan(4.6);
+    expect(at).toBeGreaterThan(3.2);
+    expect(at).toBeLessThan(3.5);
   });
   it('a pause to think does not end the sentence', () => expect(stopsAt([[0.5, 2], [3.3, 5]]).at).toBeGreaterThan(6.3));
   it('you may take your time before the first word', () => expect(stopsAt([[5, 7]]).spoke).toBe(true));
@@ -36,6 +36,11 @@ describe('he lets you finish', () => {
     let ms = STEP;
     while (!e.done(ms < 1000 ? 0.9 : 0.01, ms)) ms += STEP;
     expect(ms).toBeGreaterThan(MAX_MS);
+  });
+  it('someone who tells a long story may stop to think, and is not cut off after half a minute', () => {
+    expect(stopsAt([[0.5, 9], [11.2, 14]]).at).toBeGreaterThan(14);
+    expect(stopsAt([[0, 50]]).at).toBeGreaterThan(50);
+    expect(stopsAt([[0.2, 1.5]]).at).toBeLessThan(3.1); // a short order is answered as quickly as ever
   });
   it('never longer than the limit, and shorter when the request was already said', () => {
     expect(stopsAt([[0, 99]]).at * 1000).toBeLessThan(MAX_MS + 100);

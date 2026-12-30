@@ -10,8 +10,9 @@ export const FRAME = 512; // samples per look: 32 ms
 
 // Try it: change 1400 to 2500, start him, and he gives you more time to think.
 export const END_MS = 1400; // this long without speech = done
+export const LONG_END_MS = 2600; // someone who tells a longer story stops to think in between: up to this long
 export const FIRST_MS = 7000; // this long without a first word = nothing is coming
-export const MAX_MS = 30_000;
+export const MAX_MS = 120_000; // half a minute cut people off in the middle of a sentence
 export const BEFORE_MS = 800; // sound kept from before the first word, so its start is never lost
 
 const REAL_MS = 96; // three looks in a row: a click or a cough is shorter
@@ -20,6 +21,7 @@ const REAL_MS = 96; // three looks in a row: a click or a cough is shorter
 export function ear(startMs: number, wait = FIRST_MS) {
   let since = 0; // when this piece of speech began, 0 = no speech now
   let last = startMs;
+  let talked = 0; // ms of speech so far
   return {
     wait,
     spoke: false,
@@ -31,9 +33,9 @@ export function ear(startMs: number, wait = FIRST_MS) {
       if (p > (since ? 0.35 : 0.5)) {
         since ||= now;
         if (now - since >= REAL_MS - FRAME / 16) this.spoke = true;
-        if (this.spoke) last = now;
+        if (this.spoke) (last = now), (talked += FRAME / (RATE / 1000));
       } else since = 0;
-      return (!this.hold && now - last > (this.spoke ? END_MS : this.wait)) || now - startMs > MAX_MS;
+      return (!this.hold && now - last > (this.spoke ? Math.min(LONG_END_MS, END_MS + Math.max(0, talked - 1500) / 2) : this.wait)) || now - startMs > MAX_MS;
     },
   };
 }

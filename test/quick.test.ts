@@ -142,3 +142,8 @@ it('a total is worked out by the agent, and "turn it into a table" does not end 
   expect(does([search, show], 'turn price list.txt into a clean table file')).toBe('agent.do');
   expect(does([search, show], 'open the total budget file')).toBe('file.search,file.open');
 });
+
+it('12 at night is not noon', () => {
+  for (const t of ['remind me at 12 tonight to take my pills', 'remind me tonight at 1 to switch off the heater', 'remind me tomorrow night at 12 to call Dad']) expect(reminder(t, new Date(2026, 11, 30, 10, 0)), t).toBeNull();
+  expect(reminder('remind me tonight at 9 to call Dad', new Date(2026, 11, 30, 10, 0))?.args.at).toBe('2026-12-30T21:00');
+});

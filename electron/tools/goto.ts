@@ -7,9 +7,10 @@
 // Windows tells us the titles of all tabs, but the address only of the tab that is showing. So the title is a guess and the
 // address is the proof. A wrong guess is switched back.
 import { shell } from 'electron';
+import { spawn } from 'node:child_process';
 import { findApp, launch, n, SITES, type Site } from './local';
 import { ref, ToolError, type Tool } from './rt';
-import { addressOf, fold, onTab, pickTab, runPs, stack, tabs, toFrontOf, unfold, type Tab, type Win } from './ui';
+import { addressOf, BROWSER, fold, onTab, pickTab, runPs, stack, tabs, toFrontOf, unfold, type Tab, type Win } from './ui';
 
 // Chrome and Edge add these to the name of a tab.
 const EXTRA = /(?: [-–] (?:audio (?:playing|muted)|pinned|(?:high )?memory usage|part of (?:a )?group|inactive tab|sleeping|crashed|network error)\b.*)+$/i;
@@ -106,12 +107,29 @@ const APP_ONLY = /\b(desktop app|(app|installed) on (my|the|this) (pc|desktop|la
 /** "Open a new tab with YouTube", "open another Notepad": they want one more. */
 const ONE_MORE = /\b(new|another|second) (one|tab|window|\w+ (tab|window))\b|\banother\b/i;
 
+/** A new tab in the browser they are using right now. The default one of Windows can be another one, and then the same page stood in two browsers. */
+async function newTabIn(url: string) {
+  const used = (await stack().catch(() => [])).find((w) => BROWSER.test(w.app) && w.hidden !== 'private');
+  const exe = used && /^https?:/i.test(url) ? (await runPs(`(Get-Process ${used.app} | Where-Object Path | Select-Object -First 1).Path`).catch(() => '')).trim() : '';
+  if (!/^[a-z]:\\.+\.exe$/i.test(exe)) return shell.openExternal(url);
+  const p = spawn(exe, [url], { detached: true, stdio: 'ignore' });
+  p.on('error', () => void shell.openExternal(url));
+  p.unref();
+}
+
+/** The window that shows this very page already. */
+async function showing(url: string): Promise<number | null> {
+  for (const w of await stack().catch(() => [])) if (BROWSER.test(w.app) && !w.hidden && !w.min && isAt(await addressOf(w.hwnd).catch(() => ''), url, true)) return w.hwnd;
+  return null;
+}
+
 /** A website or a page: the tab that is open already, else one normal new tab. title = what its tab would be called. */
 export async function goToPage(url: string, title = '', userText = ''): Promise<string | null> {
   const site = siteOf(url);
   const tab = ONE_MORE.test(userText) ? null : site ? await findTab(site) : title ? await findTab({ url, tabs: [title] }, true) : null;
-  if (tab) return show(tab.hwnd);
-  await shell.openExternal(url);
+  const at = tab?.hwnd ?? (ONE_MORE.test(userText) ? null : await showing(url));
+  if (at) return show(at);
+  await newTabIn(url);
   return null;
 }
 
@@ -129,7 +147,7 @@ export async function goTo(name: string, userText = ''): Promise<string> {
   const r = await findApp(name);
   if ('none' in r || ('site' in r && appOnly)) throw new ToolError(`I can't find ${name} on this PC. Does it have another name?`);
   if ('site' in r) {
-    await shell.openExternal(r.site);
+    await newTabIn(r.site);
     return `Opening ${name} in your browser.`;
   }
   // Several match: the shortest name is the app itself, the longer ones are its helpers.
@@ -145,12 +163,12 @@ export async function goTo(name: string, userText = ''): Promise<string> {
 export async function newTab(url: string, signal: AbortSignal): Promise<Tab | null> {
   const old = await tabs().catch(() => null);
   if (!old) {
-    await shell.openExternal(url);
+    await newTabIn(url);
     return null; // without the list from before, their own tab would look new
   }
   const before = new Set(old.map((t) => t.id));
   const dark = new Set(old.filter((t) => !t.id).map((t) => t.hwnd)); // windows that kept their tabs to themselves: all of them look new now
-  await shell.openExternal(url);
+  await newTabIn(url);
   let touched = false;
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 300));

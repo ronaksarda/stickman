@@ -23,3 +23,10 @@ it('no picture when a private window opened after the check', async () => {
   takes = () => void (wins = [...wins, { hwnd: 2, hidden: 'bank' }]);
   await expect(captureScreen(d as never)).rejects.toThrow('private');
 });
+
+it('a doubt about a window is about the window, not about him', async () => {
+  const { onlyLooks } = await import('../electron/policy');
+  const { known } = await import('../electron/known');
+  for (const t of ['Is this safe?', 'is this a scam?', 'Is that a virus?', 'is this email real?', 'should I call this number?', 'Is this safe to click?', 'hey stick, is it a trick?', 'can I trust this?']) expect([onlyLooks(t), known(t)], t).toEqual([true, null]);
+  for (const t of ['is this song real good for a party playlist, play it', 'should I pay my rent early?', 'are you safe?', 'is it Monday?', 'must I buy this for Mom?']) expect(onlyLooks(t), t).toBe(false);
+});

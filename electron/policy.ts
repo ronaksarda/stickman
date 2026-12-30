@@ -723,9 +723,14 @@ const worried = (text: string) =>
   (/\b(?:there(?:'?s| is| are| was)|i (?:have|got|see)|it (?:shows?|says?)|(?:just )?(?:popped|came) up)\b.{0,60}\b(?:on|in) (?:my|the) (?:computer|pc|laptop|screen)\b/i.test(text) && /\?|\b(?:what|why|says?|is it|help|should i|popped|came up|warning|error|strange|weird)\b/i.test(text) && !/\b(?:files?|folders?|photos?|pictures?|space|songs?)\b.{0,30}\b(?:on|in) (?:my|the)\b/i.test(text) ||
     /\b(?:says?|saying|telling me)\b.{0,40}\b(?:virus(?:es)?|hacked|infected|(?:call|phone|telephone) (?:them|a|this|the|microsoft|support)|(?:pc|computer|screen) is locked)\b/i.test(text));
 
+/** "Is this a scam?", "is it safe?", "should I call this number?": about the window in front of them. */
+const doubts = (text: string) =>
+  text.length < 160 &&
+  new RegExp(`^${FILLER}(?:is|are) (?:this|it|that|these)(?: (?:window|message|warning|pop-?up|page|site|website|link|e?mail|number|offer|call|thing))? (?:really |even )?(?:an? )?(?:safe|secure|scam|virus|fake|real|legit(?:imate)?|genuine|trick|fraud|spam|phishing|dangerous|spyware|hack(?:er)?)\\b.{0,30}[?.! ]*$|^${FILLER}(?:should|can|must|do) i (?:have to |need to )?(?:call|click|press|trust|believe|pay) (?:on )?(?:this|it|that|them|these)\\b.{0,30}[?.! ]*$`, 'i').test(text.trim());
+
 /** "read my screen", "what's on my screen", "what am I looking at", "explain this error". */
 export const asksForScreen = (text: string) =>
-  asksHere(text) || points(text) || worried(text) || /\b(my|this) (screen|display|monitor)\b|\b(on|read|at|summari[sz]e|see) (the )?screen(?= *([?.!,]|$|right now|now\b))|what am i looking at|(what('?s| is) (this|that) (error|page|window|thing)|(read|look at) (this|that)( (error|page|window|thing|message|e?mail|article|code|text))*)( (about|mean|saying|for me|to me|out loud|please|now))*( and (tell|explain|summari[sz]e)\b.*)?[?.! ]*$/i.test(text);
+  asksHere(text) || points(text) || worried(text) || doubts(text) || /\b(my|this) (screen|display|monitor)\b|\b(on|read|at|summari[sz]e|see) (the )?screen(?= *([?.!,]|$|right now|now\b))|what am i looking at|(what('?s| is) (this|that) (error|page|window|thing)|(read|look at) (this|that)( (error|page|window|thing|message|e?mail|article|code|text))*)( (about|mean|saying|for me|to me|out loud|please|now))*( and (tell|explain|summari[sz]e)\b.*)?[?.! ]*$/i.test(text);
 
 /** "And then?", "what next", "how do I fix it": right after an answer about the screen they are about the screen too. */
 export const goesOn = (text: string) =>
@@ -742,7 +747,7 @@ export const savesThat = (text: string) =>
 
 /** Only a question about the screen, so no plan is needed. "Close the popup on my screen" is a task, not a question. */
 export const onlyLooks = (text: string) =>
-  asksHere(text) || points(text) || worried(text) ||
+  asksHere(text) || points(text) || worried(text) || doubts(text) ||
   (asksForScreen(text) &&
   text.length < 200 &&
   !/\b(click|press|tap|open|close|type|send|text|message|e?mail|reply|move|drag|scroll|delete|remove|save|copy|play|turn|remind|write|create|make|fix|install|download|buy|book|post|fill|change|switch|record|dim|undim|bright(en|er|ness)?|dark(en|er)?|restore)\b/i.test(text));
@@ -912,6 +917,7 @@ export function reminder(text: string, now = new Date()): Step | null {
   const late = /p/.test(c?.[3] ?? '') || (!c?.[3] && /evening|night|tonight|afternoon/.test(when));
   const early = /a/.test(c?.[3] ?? '') || (!c?.[3] && /morning/.test(when));
   if (h > 23 || min > 59 || ((late || early) && h > 12 && c?.[3])) return null;
+  if (!c?.[3] && /night/.test(when) && (h === 12 || h <= 5)) return null; // "12 tonight" is midnight, "tonight at 1" is tomorrow: the AI works that out
   if (late && h < 12) h += 12;
   else if (early && h === 12) h = 0;
   else if (c && !late && !early && h >= 1 && h <= 6) return null; // 5 in the morning? The AI asks or finds out

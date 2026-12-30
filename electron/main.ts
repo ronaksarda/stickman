@@ -44,6 +44,7 @@ import { cardAction, fileTools, resetIndex, setRoots, startIndex } from './tools
 import { warmUp } from './tools/hands';
 import { keyDown, runPs } from './tools/ui';
 import { keyCode, untilUp } from './hold';
+import { fetchUpdate, newer } from './update';
 import { dim, SITES } from './tools/local';
 import { playerBounds } from './tools/media';
 import { clearRing, ringOn } from './tools/ring';
@@ -438,6 +439,15 @@ function startFiles() {
   startIndex();
 }
 
+let update = ''; // a newer version that is there
+/** Fetches it, checks it, and lets it install itself. He is back a moment later. */
+async function doUpdate() {
+  status('Fetching the new version');
+  const file = await fetchUpdate(update).catch((e: Error) => (console.error('[couch] update:', e.message), null));
+  if (!file) return say("The update didn't arrive in one piece, so I left it. Please try again later.");
+  spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).on('error', () => say('Windows would not start the update.')).on('spawn', () => app.quit()).unref();
+}
+
 async function doForgetMe() {
   const { response } = await dialog.showMessageBox({
     type: 'warning',
@@ -800,20 +810,24 @@ async function onKey() {
 
 function registerHotkey(): boolean {
   globalShortcut.unregisterAll();
-  let ok = false;
-  try {
-    ok = globalShortcut.register(settings.hotkey, () => void onKey());
-  } catch {
-    ok = false;
-  }
+  const take = (k: string) => {
+    try {
+      return globalShortcut.register(k, () => void onKey());
+    } catch {
+      return false;
+    }
+  };
+  const wanted = settings.hotkey;
+  const free = [wanted, ...HOTKEYS.filter((k) => k !== wanted)].find(take);
+  if (free && free !== wanted) saveAndApply({ hotkey: free });
   try {
     globalShortcut.register(STOP_KEY, () => void workflow.stop());
   } catch {
     // taken by another app: saying or typing "stop" still works
   }
-  if (!ok) say(`Another program uses ${settings.hotkey}. Right-click me, More settings, Change hotkey, to pick a new one.`, false);
-  tray?.setToolTip(ok ? `Stick (${settings.hotkey}, stop: ${STOP_KEY})` : 'Stick: hotkey taken, change it here');
-  return ok;
+  if (free !== wanted) say(free ? `Another program uses ${wanted}, so hold ${free} to talk to me.` : `Other programs use all my keys. Click me to talk.`);
+  tray?.setToolTip(free ? `Stick (${settings.hotkey}, stop: ${STOP_KEY})` : 'Stick: hotkey taken, change it here');
+  return !!free;
 }
 
 // ---------- IPC ----------
@@ -1151,6 +1165,7 @@ function buildTray() {
     { label: 'What I learned', click: () => showCard('What I learned', [Object.entries(aboutUser()).map(([k, v]) => `- ${k}: ${v}`).join('\n').replace(/^(?=.)/, 'About you\n'), learnedSummary()].filter(Boolean).join('\n\n')) },
     { label: 'Connect my phone...', click: () => void connectPhone() },
     { type: 'separator' },
+    ...(update ? [{ label: `Update to ${update}`, click: () => void doUpdate() }] : []),
     { label: 'AI keys and setup...', click: () => onboarding.startOnboarding() },
     { label: 'Full control (act without asking)', type: 'checkbox', checked: settings.fullControl, click: (i) => void setFullControl(i.checked) },
     { label: 'Mute his voice', type: 'checkbox', checked: settings.muted, click: (i) => setMuted(i.checked) },
@@ -1638,6 +1653,11 @@ app.whenReady().then(() => {
     setWake();
   });
   setInterval(maybeAsk, 60_000).unref();
+  if (app.isPackaged) {
+    const look = () => void newer(app.getVersion()).then((v) => v && v !== update && ((update = v), buildTray(), status(`Version ${v} is there. Right-click me to update.`)), () => undefined);
+    setTimeout(look, 60_000).unref();
+    setInterval(look, 24 * 3_600_000).unref();
+  }
   // A film, a game, slides: he is gone until it is over, or until he is called.
   setInterval(() => {
     const calm = () => (guy === 'idle' || guy === 'asleep') && phase === 'idle' && !agentBusy && !turn && !results.isVisible();

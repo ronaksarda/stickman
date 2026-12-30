@@ -14,7 +14,7 @@ it('a tap is a tap, a long press is holding, once', async () => {
   expect(await press(3000)).toMatchObject({ long: true, held: 1 });
 });
 it('he never listens for ever: not when the key sticks, not when Windows stops answering', async () => {
-  expect((await press(Infinity)).t).toBeLessThan(31_000);
+  expect((await press(Infinity)).t).toBeLessThan(121_000);
   expect((await press(Infinity, true)).t).toBeLessThan(1200);
 });
 it('knows the keys of the menu', () => {

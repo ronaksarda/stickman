@@ -17,7 +17,7 @@ export async function untilUp(isDown: () => Promise<boolean>, onHold: () => void
   const from = now();
   let long = false;
   // Never longer than a recording can be. If Windows does not answer, the key counts as up: he must not listen for ever.
-  while (now() - from < 30_000 && (await isDown().catch(() => false))) {
+  while (now() - from < 120_000 && (await isDown().catch(() => false))) {
     if (!long && now() - from >= HOLD_MS) (long = true), onHold();
     await nap(50);
   }

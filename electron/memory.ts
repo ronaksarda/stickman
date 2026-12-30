@@ -118,6 +118,7 @@ export function setAbout(id: string, answer: string): boolean {
   return writeJson('about.json', about);
 }
 
+export const knowsTaste = () => profile !== null;
 export const knowsAnything = () => facts.length > 0 || Object.keys(about).length > 0 || Boolean(profile && (profile.likes.length || profile.vibe || profile.sadMusic.length || profile.funny.length));
 
 /** What he knows about the user, for the planner: answers "what do I like?" and picks media. */

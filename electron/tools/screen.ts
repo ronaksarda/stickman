@@ -197,14 +197,15 @@ async function guide(question: string, goal: string, shot: Shot, text: string, a
     let still = false;
     let lost = 0; // clicks on something else
     for (;;) {
+      if (!still) rt.say(text); // at once: finding the exact place can take another second
       const [spot] = await placesOf(shot, [{ at, what: `what to click here: ${text}` }], signal);
       if (signal.aborted) throw new Cancelled();
       if (still && before && inside(spot, { x: before.x + before.width / 2, y: before.y + before.height / 2 })) return end("That changed nothing. Say 'and then?' when it did.");
       ring(spot, PATIENCE * 10);
       void visit(spot).then(() => (over ? leave() : shows && leave(8000)), () => undefined); // dragged away on the way: the mark stays
-      if (steps.length === 9) return (shows = true), ring(spot), end(`${text} Then say 'and then?'.`, text);
+      if (steps.length === 9) return (shows = true), ring(spot), end("Then say 'and then?'.", text);
       steps.push(`- ${text}`);
-      rt.say(text);
+      if (still) rt.say(text);
       const did = await theyClicked(spot, shot, signal);
       if (!did) return end("Say 'and then?' when you are ready.");
       if (did === 'else') {

@@ -6,7 +6,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brainStatus, complete, getProvider, ollamaTag, parseJson, pullModel, setProvider, TAG_SIZES, wrongKey } from './gemma';
 import { forget } from './lanes';
-import { saveProfile, splitList } from './memory';
+import { knowsTaste, saveProfile, splitList } from './memory';
 import { leave, visit } from './drive';
 import type { CouchEvent, Rect } from './preload';
 import type { Settings } from './settings';
@@ -220,7 +220,8 @@ async function buildProfile() {
       ),
     ) as Record<string, unknown>;
   } catch {
-    // brain offline: keep the shows the user named anyway
+    if (knowsTaste()) return; // brain offline: what he knew stays
+    // the first time: keep the shows the user named anyway
   }
   const theirs = Array.isArray(out.likes) ? out.likes : typeof out.likes === 'string' ? splitList(out.likes) : [];
   // Speech has no commas ("the office friends dark and taskmaster"): then the model's split wins over one long string.

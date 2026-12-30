@@ -322,8 +322,8 @@ api.on((ev) => {
       shown = ev.body;
       return present(balloon('him', answerBody(ev.title, ev.body)), ev.stay ? 0 : Math.min(60_000, 4000 + ev.body.length * 60), ev.stay);
     case 'cards': {
-      if (!ev.items.length) return;
       for (const old of log.querySelectorAll('.set:not(.done)')) old.classList.add('done'); // only the newest list can be picked from
+      if (!ev.items.length) return void (card?.querySelector('.set') && dismiss()); // answered by voice, stopped or too late
       const li = balloon('him', resultSet(ev.items, ev.picking));
       present(li, ev.picking ? 0 : 20_000);
       log.scrollTop = li.offsetTop - log.offsetTop - 28; // the best result is the first one. Not scrollIntoView: the balloon still grows, so it would miss

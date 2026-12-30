@@ -52,7 +52,7 @@ async function geminiHears(audio: Uint8Array, mime: string): Promise<string> {
   const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime.split(';')[0], data: Buffer.from(audio).toString('base64') } }] }] });
   let why = '';
   for (const model of EARS) {
-    const res = await fetch(`${GEMINI}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEYS.gemini() }, body, signal: AbortSignal.timeout(12_000) }).catch(() => null);
+    const res = await fetch(`${GEMINI}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEYS.gemini() }, body, signal: AbortSignal.timeout(25_000) }).catch(() => null);
     why = `stt-${res?.status ?? 'timeout'}`;
     if (!res?.ok) continue;
     const out = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
@@ -69,7 +69,7 @@ export async function transcribe(audio: Uint8Array, mime: string): Promise<strin
     for (const [k, v] of fields) form.append(k, v);
     if (speaks !== 'auto') form.append(url.includes('groq') ? 'language' : 'language_code', speaks);
     form.append('file', new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), mime === 'audio/wav' ? 'speech.wav' : 'speech.webm');
-    const res = await fetch(url, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(url, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(30_000) });
     if (!res.ok) throw new Error(`stt-${res.status}`);
     const body = (await res.json()) as { text?: unknown };
     return typeof body.text === 'string' ? body.text : '';

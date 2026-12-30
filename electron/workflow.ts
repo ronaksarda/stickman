@@ -521,6 +521,7 @@ function clearPending() {
   if (!pending) return;
   clearTimeout(pending.timer);
   if (pending.kind === 'confirm') ui.closeConfirm();
+  else ui.cards([], false, false); // the list is no question any more, and must not stand in the way of what he says next
   pending = null;
 }
 

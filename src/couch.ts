@@ -310,7 +310,7 @@ function playPieces(it: Line) {
 // ---------- your voice: the microphone, and src/ear.ts that knows when you are done ----------
 
 let model: Promise<VoiceModel | null> | null = null;
-/** Loaded once and kept: the first word must not wait for it. null = it did not load: then a second click ends the recording, or the 30 second limit. */
+/** Loaded once and kept: the first word must not wait for it. null = it did not load: then a second click ends the recording, or the limit of two minutes. */
 const voiceModel = () =>
   (model ??= loadVoiceModel(new URL('silero.onnx', location.href).href, wasmUrl).catch((e: Error) => (console.error('[couch] voice model:', e.name), null)));
 
@@ -422,7 +422,8 @@ async function startListening(id: number, wait?: number, hold = false) {
 
 function stopListening() {
   wanted = 0;
-  rec?.stop();
+  const r = rec; // the last word is still on its way through the microphone when the key comes up
+  if (r) setTimeout(() => r.stop(), 250);
 }
 
 const talkBtn = $<HTMLButtonElement>('collapse');

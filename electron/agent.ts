@@ -316,6 +316,7 @@ export async function runAgent(goal: string, d: AgentDeps): Promise<AgentResult>
   let found = ''; // what pages and searches gave him. Not his own words: an address in his own search or command is still made up
   let shown = ''; // what commands printed
   const sites = new Set<string>(); // where they let him type
+  let agreed = false; // they said Yes to a plain command of this job
   for (let i = 0; i < MAX_STEPS; i++) {
     d.signal.throwIfAborted();
     if (slips >= MAX_SLIPS || allSlips >= MAX_SLIPS_ALL) break;
@@ -397,9 +398,6 @@ export async function runAgent(goal: string, d: AgentDeps): Promise<AgentResult>
       slip(act.do === 'run' ? `${what}: already tried just now, what it printed stands above. Use it` : `${what}: already tried, nothing changed. Try another way`);
       continue;
     }
-    lastKey = key;
-    before = look;
-
     if (scene.hidden && ['click', 'type', 'key', 'scroll', 'see', 'read', 'point', 'user'].includes(act.do)) {
       if (++peeks > 2) return { ok: false, declined: true, say: OFF_LIMITS, trail };
       slip('that window is private, you may not look at it or use it. Open what you need yourself, or stuck');
@@ -418,7 +416,9 @@ export async function runAgent(goal: string, d: AgentDeps): Promise<AgentResult>
 
     const field: Field | null = act.do === 'key' ? (typed ?? focusedField(scene)) : null;
     const judged = judgeAct(act, { app: scene.app, title: scene.title, el: act.do === 'key' ? (scene.els.find((e) => e.focused) ?? null) : el, field, full: d.full, login: scene.els.some((e) => e.password), seen: `${goal}${SAID}${found}` });
-    const v = judged.mode === 'confirm' && act.do === 'type' && scene.app === 'your browser' && sites.has(judged.reason) ? { mode: 'auto' as const } : judged; // one tap for a site, not one for each field
+    // One Yes for the plain commands of this job. Deleting, sending, the internet and the like still ask, each time: Full control would ask for them too.
+    const plain = act.do === 'run' && judgeAct(act, { app: scene.app, title: scene.title, el: null, field: null, full: true }).mode === 'auto';
+    const v = judged.mode === 'confirm' && ((plain && agreed) || (act.do === 'type' && scene.app === 'your browser' && sites.has(judged.reason))) ? { mode: 'auto' as const } : judged; // one tap for a site, not one for each field
     if (v.mode === 'refuse' && v.reason === TERMINAL) {
       slip(`${what}: not in a command window, use run`);
       continue;
@@ -442,6 +442,8 @@ export async function runAgent(goal: string, d: AgentDeps): Promise<AgentResult>
       recent.pop();
       continue;
     }
+    lastKey = key; // only now: what was put off above was never done, and may come again
+    before = look;
     if (v.mode === 'refuse') {
       if (el) await hands.point(el);
       return { ok: false, declined: true, pointing: !!el, say: v.reason, trail };
@@ -469,10 +471,12 @@ export async function runAgent(goal: string, d: AgentDeps): Promise<AgentResult>
       } else {
         if (v.mode === 'confirm') {
           const detail = act.do === 'key' && field?.text ? `${v.reason}: "${oneLine(field.text, 160)}"` : v.reason;
-          if (!(await d.confirm(detail, act.do === 'run' ? 'This PC, as you' : scene.title, act.do === 'run' ? act.why : undefined))) return declined(trail);
+          const why = act.do !== 'run' ? undefined : plain ? `${act.why ? `${act.why.replace(/[.\s]*$/, '')}. ` : ''}Yes counts for all plain steps of this job` : act.why;
+          if (!(await d.confirm(detail, act.do === 'run' ? 'This PC, as you' : scene.title, why))) return declined(trail);
+          if (plain) agreed = true;
           if (act.do === 'type') sites.add(v.reason);
           d.signal.throwIfAborted();
-          // Up to a minute passed on the sheet. If the window or the draft changed, the Yes was for something else.
+          // Minutes can have passed on the sheet. If the window or the draft changed, the Yes was for something else.
           if (act.do !== 'run' && !sameField(scene, await hands.observe(), field, el)) {
             slip(`${what}: the window changed while waiting for the user, look again`);
             typed = null;

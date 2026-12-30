@@ -80,7 +80,7 @@ Things you can try:
 - **He can be slow.** Simple things take a second or two. Working inside an app took about 16 seconds in our test. When the free AI is busy, it can take longer.
 - **Free AI keys run out.** They have a daily limit. You can add more than one key, and he shares the work between them.
 - **Windows shows a warning when you install him**, because he is not signed yet. With Smart App Control on, Windows blocks him completely.
-- **No automatic updates**, and he does not tell you about new versions. Look at [Releases](https://github.com/ronaksarda/stickman/releases) now and then.
+- **Updates take one click.** He looks once a day, and his menu gets a line when there is a new version.
 - **Not tested** with several screens or with a screen reader.
 - **"Hey stick"** wakes him up without a click, but he can miss it when you say it fast. It is off until you turn it on.
 
@@ -124,7 +124,7 @@ Do you want everything to stay on your PC? Use [Ollama](https://ollama.com/downl
 
 ## Is it safe?
 
-He asks you first before he sends something, installs something, runs a command or puts a file in the bin. You answer by tapping **Yes**.
+He asks you first before he sends something, installs something, runs a command or puts a file in the bin. You answer by tapping **Yes**. For the plain commands of one job, one Yes is enough. Deleting for good, sending and anything on the internet still ask each time.
 
 You can turn that off with **Full control**. Then he just does it. Even then he still asks before he deletes something for good or spends money.
 

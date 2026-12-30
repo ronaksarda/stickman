@@ -1,7 +1,7 @@
 // The internet: search, read a page, download, open a link.
 //
 // Web tools: find (SerpApi finds, Browserbase verifies), read, download, open.
-import { app, shell } from 'electron';
+import { app } from 'electron';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -264,8 +264,8 @@ export const webTools: Record<string, Tool<any>> = {
       });
       if (!r?.facts) {
         // No search key, or its limit is used up: the user's own browser still works.
-        await shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`);
-        return { say: 'Opened the search in your browser.' };
+        const open = await goToPage(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`);
+        return { say: open ?? 'Opened the search in your browser.' };
       }
       const items = ids(r.hits.slice(0, 3).map((h) => ({ kind: 'link' as const, title: h.title, detail: new URL(h.link).hostname, snippet: h.snippet, data: { url: h.link } })));
       return { items, chosen: items[0], say: await answer(`${ctx.userText || a.query}\n(Today is ${new Date().toDateString()}.)`, r.facts, ctx.signal) };

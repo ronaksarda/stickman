@@ -1,6 +1,6 @@
 // The agent loop on a fake chat app: the "brain" is a script, the hands change a pretend window.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -625,4 +625,43 @@ it('covers his eyes once for a private window, and never looks into it', async (
   const c = chat([{ do: 'read' }, { do: 'read' }, { do: 'stuck', say: 'That one is private.' }] as unknown as Act[], { hidden: true });
   expect(await c.run).toMatchObject({ ok: false });
   expect(c.did).toEqual(['cover']);
+});
+
+describe('one Yes for a job', () => {
+  const run = (command: string): Act => ({ do: 'run', command });
+  it('two commands in one list: both run, one tap', async () => {
+    const t = chat([JSON.stringify([run('Get-Process'), run('Get-ChildItem')]), run('Get-ChildItem')], { goal: 'what is in my folder' });
+    await t.run;
+    expect(t.did).toEqual(['run Get-Process', 'run Get-ChildItem']);
+    expect(t.asked).toEqual(['Run: Get-Process']);
+  });
+  it('deleting, the internet and pay buttons still ask, every time', async () => {
+    const t = chat([run('Get-Process'), run('Remove-Item a.txt'), run('Remove-Item b.txt'), run('irm https://x.example'), { do: 'click', id: 6, button: 'left' }], { goal: 'tidy up' });
+    await t.run;
+    expect(t.asked).toEqual(['Run: Get-Process', 'Run: Remove-Item a.txt', 'Run: Remove-Item b.txt', 'Run: irm https://x.example', expect.stringContaining('Pay now')]);
+  });
+  it('a Yes to something dangerous is no Yes to the rest', async () => {
+    const t = chat([run('Remove-Item a.txt'), run('Get-Process')], { goal: 'tidy up' });
+    await t.run;
+    expect(t.asked).toHaveLength(2);
+  });
+});
+
+it('two files of one name, and a name without quotes: every old version is kept', async () => {
+  const { keepCopies } = await import('../electron/tools/trace');
+  const dir = mkdtempSync(join(tmpdir(), 'mine-'));
+  const [a, b] = ['a', 'b'].map((d) => (mkdirSync(join(dir, d)), writeFileSync(join(dir, d, 'todo.txt'), d), join(dir, d)));
+  const kept = await keepCopies('Add-Content todo.txt x', [a, b], join(dir, 'copies'));
+  expect(kept.map((f) => readFileSync(f, 'utf8')).sort()).toEqual(['a', 'b']);
+  rmSync(dir, { recursive: true });
+});
+
+it.skipIf(spawnSync('net', ['session']).status === 0)('an old text file keeps its letters when one word is changed', async () => {
+  const { runCommand } = await import('../electron/tools/shell');
+  const dir = mkdtempSync(join(tmpdir(), 'ansi-'));
+  writeFileSync(join(dir, 'a.txt'), Buffer.from('caf\xe9 old', 'latin1'));
+  const r = await runCommand(`Edit-File '${join(dir, 'a.txt')}' 'old' 'new'`, new AbortController().signal);
+  expect(r.code, r.out).toBe(0);
+  expect(readFileSync(join(dir, 'a.txt')).toString('latin1')).toBe('caf\xe9 new');
+  rmSync(dir, { recursive: true });
 });

@@ -293,8 +293,12 @@ export async function tryPage(file: string, seconds = 2.5): Promise<{ errors: st
     await sleep(seconds * 500);
     const pic = await Promise.race([wc.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 60 }).catch(() => null), sleep(3000)]) as { data?: string } | null;
     // Press what a person would press first, so a crash on "Start" shows up too.
-    for (const vk of [13, 32, 39]) for (const type of ['rawKeyDown', 'keyUp']) await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: vk, key: { 13: 'Enter', 32: ' ', 39: 'ArrowRight' }[vk], code: { 13: 'Enter', 32: 'Space', 39: 'ArrowRight' }[vk] });
-    for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 500, y: 360, button: 'left', clickCount: 1 });
+    const play = async () => {
+      for (const vk of [13, 32, 39]) for (const type of ['rawKeyDown', 'keyUp']) await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: vk, key: { 13: 'Enter', 32: ' ', 39: 'ArrowRight' }[vk], code: { 13: 'Enter', 32: 'Space', 39: 'ArrowRight' }[vk] });
+      for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 500, y: 360, button: 'left', clickCount: 1 });
+      return true;
+    };
+    if (!(await Promise.race([play(), sleep(4000)]))) errors.push('the page froze: it never came back from a key press or a click. Look for an endless loop'); // a frozen page never answers
     await sleep(seconds * 500);
     return { errors, jpeg: pic?.data };
   } finally {

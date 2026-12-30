@@ -46,12 +46,12 @@ function ConvertTo-Pdf([Parameter(Mandatory)][string]$Html, [Parameter(Mandatory
   "Made $to"
 }
 function Edit-File([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][AllowEmptyString()][string]$New) { # Leaves the rest of the file alone, and no BOM: some programs choke on it
-  $p = (Resolve-Path $Path).Path; $t = [IO.File]::ReadAllText($p); $crlf = $t.Contains("\`r\`n")
+  $p = (Resolve-Path $Path).Path; $t = [IO.File]::ReadAllText($p); $enc = New-Object Text.UTF8Encoding $false; if ($t.Contains([char]0xFFFD)) { $enc = [Text.Encoding]::Default; $t = [IO.File]::ReadAllText($p, $enc) }; $crlf = $t.Contains("\`r\`n")
   $t = $t -replace "\`r\`n", "\`n"; $o = $Old -replace "\`r\`n", "\`n"; $n = $New -replace "\`r\`n", "\`n"; $i = $t.IndexOf($o)
   if ($i -lt 0) { throw 'That old text is not in the file. Read it again.' }
   if ($t.IndexOf($o, $i + 1) -ge 0) { throw 'That old text is in the file more than once. Give more of it.' }
   $t = $t.Substring(0, $i) + $n + $t.Substring($i + $o.Length); if ($crlf) { $t = $t -replace "\`n", "\`r\`n" }
-  [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding $false)); "Edited $p"
+  [IO.File]::WriteAllText($p, $t, $enc); "Edited $p"
 }
 function Read-Table([Parameter(Mandatory)][string]$Path) { # A CSV as it is meant: any separator, 1.234,50 as a number, and he is told what is odd in it
   $p = (Resolve-Path $Path).Path; $raw = [IO.File]::ReadAllText($p); if ($raw.Contains([char]0xFFFD)) { $raw = [IO.File]::ReadAllText($p, [Text.Encoding]::Default) }
