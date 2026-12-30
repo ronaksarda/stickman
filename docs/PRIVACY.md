@@ -25,13 +25,10 @@ Stick has no server of his own. He talks straight from your PC to the services y
 | Search words, when there is no SerpApi key | DuckDuckGo, or YouTube for music and videos | Web answers and music. He opens the pages in his own hidden browser, which knows no login of yours. |
 | The city you told him you live in | SerpApi | When you say "brief me", for the weather. Only if you told him, and only with that key. |
 | How his jobs and reminders ended (`brief.json`), names of new downloads | Nowhere | For "brief me", counted by plain code on the PC. The spoken line goes the way of every reply, without file names. Kept a week, "Forget me" deletes it. |
-| Page URLs | Browserbase | Checking and reading pages. No local files. |
 | Names you listed in `people.txt` | The speech service, and Gemma | With every spoken request, so names are spelled right. Email addresses in it stay here, except the one you write to. |
-| Taste profile, things you asked him to remember, habit counts, chosen media titles | MongoDB Atlas | Only if `MONGODB_URI` is set. |
-| Your answers to his small questions (`about.json`) | Gemma, with a request, like the profile summary | On use. Never in MongoDB. |
+| Your answers to his small questions (`about.json`) | Gemma, with a request, like the profile summary | On use. |
 | File names when he sorts a folder | Nowhere | Sorting is plain code on the PC. |
 | The 20 recordings of `npm run yardstick` | The speech service | Only when you run `npm run yardstick check` yourself. They stay on the PC otherwise. |
-| Error traces: step and tool names, durations, error types | Sentry | Only if `SENTRY_DSN` is set. No user text, paths, URLs or device names. |
 | A problem report | GitHub, in your own browser | Only when you choose **Report a problem...** and send it yourself. He fills in his version and that of Windows, nothing else. |
 | What you say to the phone page, and the picture of your screen on it | Your words: the speech service of the phone, Google or Apple. The picture: only from your PC to your phone | Only after you connected a phone. |
 | Pages he opens for a task, and what he types there | The website, from his own hidden browser. The page text goes to Gemma | Only during a task you asked for. He has his own cookies, not those of your browser. |

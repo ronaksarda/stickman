@@ -7,7 +7,6 @@ import { findTab, isAt } from './goto';
 import { pressKeys, SITES } from './local';
 import { addressOf, onTab, steer, toFrontOf } from './ui';
 import { youtube, SerpDown, type Video } from './serp';
-import { recordPlay } from '../memory';
 import { ids, ref, rt, ToolError, type Ctx, type Item, type Tool } from './rt';
 
 let player: BrowserWindow | null = null;
@@ -97,7 +96,6 @@ export const mediaTools: Record<string, Tool<any>> = {
       const it = ref(a.ref, ctx);
       const id = String(it.data.videoId ?? '');
       if (!/^[\w-]{11}$/.test(id)) throw new ToolError("I can't play that one. Tell me a song or video instead.", 'refuse');
-      void recordPlay(it.title, String(it.data.channel ?? '')); // title + channel only
       if (it.kind === 'song') {
         const url = `https://music.youtube.com/watch?v=${id}`;
         // One YouTube Music tab is enough: the song goes into the one that is open.
