@@ -10,16 +10,6 @@ const late = (f: Facts) => (f.hour ?? 12) < 5;
 const early = (f: Facts) => (f.hour ?? 12) >= 5 && (f.hour ?? 12) < 8;
 
 export const banks = {
-  hello: [
-    "{I'm here|I'll be over here|I'm in my corner} if you need {a hand|me|two thin arms}.",
-    '{Stretched|Yawned|Stood up straight}, and ready. {What first?|Your turn.}',
-    'I {kept your icons company|guarded the desktop|counted the pixels}. {All still there.|Nobody moved.}',
-    '{What are we up to|What is on the list} today?',
-    '{Shout|Wave|Type} when you need me. {I work for free.|I am all ears. Well, drawn ones.}',
-    [(f) => f.day === 1, 'Monday. {We get through it together.|I brought no coffee, sorry.}'],
-    [(f) => f.day === 5, 'Friday. {Nearly there.|One last push?}'],
-    [late, '{The desktop is quiet at this hour.|Just us and the fan noise.}'],
-  ],
   stall: [
     "{One moment|Give me a second|Hang on}, {I'm on it|nearly there|still working on it}.",
     '{Still thinking|Still at it}. {Thanks for waiting|Good things take a moment|Almost got it}.',

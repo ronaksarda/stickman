@@ -1,5 +1,5 @@
 // Ears and mouth. transcribe: sound in, words out. speak: words in, sound out.
-// ElevenLabs hears you, or Groq or Gemini without its key. Gemini talks (talk.ts), free with the key of the brain. ElevenLabs talks when that is not there, and at the very end Windows does.
+// ElevenLabs hears you, or Groq or Gemini without its key. Gemini talks (talk.ts), free with the key of the brain. ElevenLabs talks when that is not there. Without both he only writes.
 // A good first file to read: transcribe and speak are each a single question to a server.
 // hear is the third one: it sends your voice while you are still speaking, so the words come back at once.
 
@@ -191,16 +191,17 @@ export async function speak(text: string, cache: boolean, sound?: (pcm: Uint8Arr
   // One after the other: a free plan takes 2 to 4 at once and refuses the rest. The lines are spoken one by one anyway.
   const mine = inLine.then(async () => {
     if (era !== silences || !wanted()) return null;
+    const until = Date.now() + 10_000; // later than that nobody waits for the sound any more, and the next line does
     if (byGemini()) {
       const { pcm, started } = await talk(text, (p) => era === silences && sound?.(p)).catch(() => ({ pcm: null, started: false }));
       if (pcm) save(wav(pcm, RATE));
       if (started && sound) return true;
       if (pcm) return wav(pcm, RATE);
       if (era !== silences) return null;
-      const read = await geminiSpeaks(text);
+      const read = await geminiSpeaks(text, until);
       if (read) return read;
     }
-    const own = ttsReady() ? await fetchVoice(text) : null;
+    const own = ttsReady() && Date.now() < until ? await fetchVoice(text) : null;
     if (own && !byGemini()) save(own);
     return own;
   });
@@ -214,11 +215,12 @@ export const silence = () => (silences++, shush());
 const MOUTHS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview']; // the free plan gives each about ten lines a day
 const hoarse = new Map<string, number>(); // no more today, or a bad moment: not before then
 /** Reads the line as it is. Null = all of them are used up or down. */
-async function geminiSpeaks(text: string): Promise<Uint8Array | null> {
+async function geminiSpeaks(text: string, until: number): Promise<Uint8Array | null> {
   const body = JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } } } });
   for (const model of MOUTHS) {
     if (Date.now() < (hoarse.get(model) ?? 0)) continue;
-    const res = await fetch(`${GEMINI}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEYS.gemini() }, body, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    if (Date.now() >= until) return null;
+    const res = await fetch(`${GEMINI}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEYS.gemini() }, body, signal: AbortSignal.timeout(Math.min(8_000, until - Date.now())) }).catch(() => null);
     if (!res?.ok) {
       const day = res?.status === 429 && /PerDay/.test(await res.text().catch(() => ''));
       hoarse.set(model, Date.now() + (day ? 60 : 1) * 60_000);

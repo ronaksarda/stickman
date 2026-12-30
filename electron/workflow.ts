@@ -52,7 +52,7 @@ export interface UI {
   closeConfirm(): void;
   showTarget(t: drive.Target): void;
   /** He is done with this: the two small buttons that fit. */
-  chips(tool: string, text: string): void;
+  chips(tool: string): void;
   /** "Right" or "Not right" about his last job. */
   rated(ok: boolean): void;
   /** A habit crossed 3 uses on 2+ days: offer the last T0/T1 step as a tray shortcut. Never run it automatically. */
@@ -210,7 +210,7 @@ function absorb(s: S, out: Outcome, i: number): S {
     lastResults = items;
   }
   const ask = !out.chosen && mustPick(s, i, items);
-  if (out.items) ui.cards(items, ask, ask || (!out.say && !s.steps[i + 1] && items.length > 1)); // a list they asked for, or a choice only they can make
+  if (out.items) ui.cards(items, ask, ask || (!out.say && !s.steps[i + 1] && items.length > 0)); // what they asked for, or a choice only they can make
   const best = items.length && (items.length === 1 || (!ask && s.steps[i + 1])) ? items[0] : null;
   const prev = out.chosen ?? best ?? (out.items ? null : s.prev);
   const found: LineKind | undefined = out.items && !out.say && items.length && (out.chosen || best) ? 'done' : out.items && !out.say && items.length ? 'found' : undefined;
@@ -445,7 +445,7 @@ function foundLine(s: S): string | null {
   if (did('media.play')) return `Playing ${t}. Enjoy.`;
   if (did('file.open') || did('web.open')) return `Opened ${t}.`;
   if (did('file.read') || did('web.read')) return null; // the answer is the line
-  return `Found ${t}. It's in the chat.`;
+  return `Found ${t}. Here it is.`;
 }
 
 const ASKS_TOO = /\b(?:and|then|also)\b.*\b(?:what|who|how|why|when|where|which)(?:'?s)?\b/i;
@@ -478,7 +478,7 @@ const respond: Stage<S> = {
 const remember: Stage<S> = {
   id: 'remember',
   execute: async ({ inputData: s }) => {
-    // Local, in-memory turn history for "the second one"/"move it". Profile/habits (MongoDB) arrive in a later build.
+    // For "the second one" and "move it". Kept on this PC.
     if (!isNoise(s.text)) addTurn(s.text.slice(0, 300), (s.full ?? s.reply).slice(0, 3000));
     madeFile = (s.ran as Step[]).some((x) => x.tool === 'agent.do');
     looked = (s.ran as Step[]).some((x) => x.tool === 'screen.look');
@@ -486,7 +486,7 @@ const remember: Stage<S> = {
     // Not for tray clicks and timers, and not when he asked something back or they said No.
     if (last && !s.failed && !s.stop && current?.requestId === s.requestId && current.own && refused !== s.requestId && !s.reply.trim().endsWith('?')) {
       if (last.tool === 'agent.do') judge = Date.now() + 10 * 60_000;
-      ui.chips(last.tool, s.text);
+      ui.chips(last.tool);
     }
     // Habits: tool names only go to memory. A shortcut is only offered for a step that runs without a confirm or a ref.
     for (const st of s.ran as Step[]) {

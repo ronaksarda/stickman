@@ -5,7 +5,7 @@
 // No Electron imports, so test/curious.test.ts can try every rule without waiting for a day.
 import { asksBrief } from './brief';
 import { parseQuickPower, quickSteps } from './policy';
-import { line, smallTalk } from './persona';
+import { smallTalk } from './persona';
 
 /** id: the name under which memory.ts keeps the answer. again: ask once more after this many days. */
 type Question = { id: string; ask: string; again?: number };
@@ -30,30 +30,14 @@ export const QUIET_MS = 45 * MIN; // not used for this long: "some time"
 export const OPEN_MS = 5 * MIN; // this long he takes what you say as the answer
 
 /** Kept in curious.json. asked: when each question was shown. ignored: how many in a row got no answer. */
-/** jobs: how many "Right / Not right" in a row nobody touched. jobAt: when the last one was shown. */
-export type State = { asked: Record<string, number>; last: number; ignored: number; jobs?: number; jobAt?: number };
-export const fresh = (): State => ({ asked: {}, last: 0, ignored: 0, jobs: 0, jobAt: 0 });
-
-/** The two small buttons after an answer, by the last thing he did. Tapping one is the same as typing it. */
-const CHIPS: Record<string, string[]> = {
-  'screen.look': ['And then?', 'Do it for me'],
-  'code.write': ['Make it prettier', 'Make it harder'],
-  'code.change': ['Make it prettier', 'Make it harder'],
-  'folder.sort': ['Undo the sort'],
-  'agent.do': ['Right', 'Not right'],
-};
-export function chipsFor(tool: string, s: State, now = Date.now()): string[] {
-  if (tool === 'agent.do' && (s.jobs ?? 0) >= 3 && now - (s.jobAt ?? 0) < 7 * DAY) return []; // ignored three times: a week of peace
-  return CHIPS[tool] ?? [];
-}
-/** "Right / Not right" was shown once more. Touching one sets jobs back to 0. */
-export const jobShown = (s: State, now = Date.now()): State => ({ ...s, jobs: now - (s.jobAt ?? 0) > 7 * DAY ? 1 : (s.jobs ?? 0) + 1, jobAt: now });
+export type State = { asked: Record<string, number>; last: number; ignored: number };
+export const fresh = (): State => ({ asked: {}, last: 0, ignored: 0 });
 
 /** Whole numbers and dates only, whatever is in the file. */
 export function readState(raw: unknown): State {
   const r = (raw ?? {}) as Partial<State>;
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
-  return { asked: Object.fromEntries(Object.entries(r.asked ?? {}).filter(([, v]) => num(v))), last: num(r.last), ignored: num(r.ignored), jobs: num(r.jobs), jobAt: num(r.jobAt) };
+  return { asked: Object.fromEntries(Object.entries(r.asked ?? {}).filter(([, v]) => num(v))), last: num(r.last), ignored: num(r.ignored) };
 }
 
 /** usedAt: when you last asked him for something, or when he started. away: ms since you touched mouse or keyboard. news: there is something to brief you on. */
@@ -97,12 +81,4 @@ export function nameIn(text: string): string | null {
   const t = text.trim().replace(/[.!]+$/, '').replace(/^(?:(?:hey|ok|okay|stick|well|oh)[ ,]+)*(?:(?:you can |just |please )*call me|my name is|my name's|i am called|i'm|i am|it's|it is)\s+/i, '');
   if (/^(?:an?|the|back|later|when|at|in|on|if|tomorrow|not|so|very|fine|good|ok|okay|here|busy|tired|sorry|done|yes|yeah|sure|nothing|nobody|cool|thanks|tonight|today|after|before|asap|now|soon|again|this|next|every|once|by|please|old|crazy)\b/i.test(t)) return null;
   return /^\p{L}[\p{L}\p{M}.'-]{0,24}(?: \p{L}[\p{L}\p{M}.'-]{0,24}){0,2}$/u.test(t) ? t[0].toUpperCase() + t.slice(1) : null;
-}
-
-/** The first thing he says when he starts. He shows that he knows you, in one line. */
-export function welcome(known: Record<string, string>, now = new Date()): string {
-  const h = now.getHours();
-  const hello = `${h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 17 ? 'Hello' : 'Good evening'}${known.name ? `, ${known.name}` : ''}.`;
-  const work = known['working on'];
-  return work && work.length <= 60 ? `${hello} Last I heard you were on ${work.replace(/[.!]+$/, '')}. Need a hand?` : `${hello} ${line('hello', { hour: h, day: now.getDay() })}`;
 }

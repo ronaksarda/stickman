@@ -386,6 +386,12 @@ public static class CouchWin32 {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
   // The main mouse button is down, or was since the last question: a short click falls between two questions. 23 = left and right are swapped.
   public static bool Clicked() { return (GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) & 0x8001) != 0; }
+  // The place of this window when it has no title bar: x, y, width, height. A film, a game or slides cover a whole screen that way. The desktop does too, but is none of them.
+  public static string Bare(IntPtr h) {
+    RECT r; var name = new StringBuilder(64); GetClassName(h, name, 64);
+    if (h == IntPtr.Zero || name.ToString() == "Progman" || name.ToString() == "WorkerW" || (GetWindowLong(h, -16) & 0xC00000) == 0xC00000 || !GetWindowRect(h, out r)) return "";
+    return r.L + " " + r.T + " " + (r.R - r.L) + " " + (r.B - r.T);
+  }
   // The control under a point of the screen: x, y, width, height.
   public static string At(int x, int y) { var r = AutomationElement.FromPoint(new System.Windows.Point(x, y)).Current.BoundingRectangle; return r.IsEmpty ? "" : (int)r.X + " " + (int)r.Y + " " + (int)r.Width + " " + (int)r.Height; }
   public static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -815,9 +821,9 @@ function ensurePs(): ChildProcessWithoutNullStreams {
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', boot], { windowsHide: true });
   p.stdin.on('error', () => undefined); // the worker died: its exit handler reports it
   p.stdin.write(`${Buffer.from(WIN32_HEAD, 'utf8').toString('base64')}\n`);
-  p.stdout.on('data', (d: Buffer) => {
+  p.stdout.setEncoding('utf8').on('data', (d: string) => {
     if (psProc !== p) return; // a killed one has nothing to say to the request of the next one
-    psBuf += d.toString('utf8');
+    psBuf += d;
     let nl: number;
     while ((nl = psBuf.indexOf('\n')) >= 0) {
       const line = psBuf.slice(0, nl).trim();

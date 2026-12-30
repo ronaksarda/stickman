@@ -44,7 +44,7 @@ export type CouchEvent =
   /** What he is doing right now: shown at once, never spoken or queued. */
   | { t: 'status'; text: string }
   | { t: 'say'; id: number; text: string; card?: boolean }
-  /** null: the voice service has nothing, so Windows' own voice reads the line. */
+  /** null: no voice this time. The words stand there, nobody reads them with a robot voice. */
   | { t: 'audio'; id: number; bytes: Uint8Array | null }
   /** A piece of a line that is still being said: 16 bits, 24000 a second. null: that was all of it. */
   | { t: 'piece'; id: number; pcm: Uint8Array | null }
@@ -60,7 +60,7 @@ export type CouchEvent =
   | { t: 'nod' }
   | { t: 'you'; text: string }
   | { t: 'working'; on: boolean }
-  | { t: 'dock'; side: 'left' | 'right'; tail: boolean }
+  | { t: 'dock'; side: 'left' | 'right' }
   /** The chat is open. Closed: his lines show in the small balloon over his head. */
   | { t: 'talk'; open: boolean }
   | { t: 'openInput' }
@@ -103,7 +103,6 @@ export type CouchCommand =
   | { c: 'cardGone' }
   | { c: 'closeChat' }
   | { c: 'toggleTalk' }
-  | { c: 'mute' }
   | { c: 'talkReady' }
   | { c: 'stop' }
   | { c: 'spoken'; id: number }

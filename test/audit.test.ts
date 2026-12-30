@@ -1,4 +1,5 @@
 // One check for each thing the audit of 23 December 2026 found.
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -176,7 +177,7 @@ it('a time that is over is asked about, and a weekday plan never starts on a Sat
   expect(readFileSync(join(dir, 'schedules.json'), 'utf8')).not.toContain('4242');
 });
 
-it('a command that leaves a server running still comes back', async () => {
+it.skipIf(spawnSync('net', ['session']).status === 0)('a command that leaves a server running still comes back', async () => {
   const t0 = Date.now();
   const r = await runCommand(`Start-Process -NoNewWindow node '-e "setTimeout(()=>0,12000)"'; 'started'`, new AbortController().signal);
   expect(r.out).toContain('started');

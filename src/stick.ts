@@ -423,21 +423,6 @@ function face(c: CanvasRenderingContext2D, l: Look, h: P, t: number) {
 function extras(c: CanvasRenderingContext2D, l: Look, j: ReturnType<typeof joints>, t: number) {
   const f = l.facing;
   const time = l.still ? 0 : t;
-  if (l.point) {
-    // A soft pulse at the fingertip: "this one".
-    const p = l.still ? 0.5 : (t * 1.3) % 1;
-    c.strokeStyle = ACCENT;
-    c.lineWidth = 2.5;
-    c.globalAlpha = 1 - p;
-    c.beginPath();
-    c.arc(j.handA.x, j.handA.y, 4 + p * 9, 0, Math.PI * 2);
-    c.stroke();
-    c.globalAlpha = 1;
-    c.fillStyle = ACCENT;
-    c.beginPath();
-    c.arc(j.handA.x, j.handA.y, 3.4, 0, Math.PI * 2);
-    c.fill();
-  }
   if (l.state === 'listening') {
     c.strokeStyle = ACCENT;
     c.lineWidth = 2.2;

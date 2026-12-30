@@ -30,6 +30,8 @@ export interface DriveDeps {
   /** at: where on that screen, as a share of the free room. Without it he stands in the corner. */
   home(): Home;
   reducedMotion(): boolean;
+  /** May he walk over the screen? */
+  roam(): boolean;
   onPhase(p: Phase): void;
   onMotion(m: Motion): void;
   say(text: string): void;
@@ -283,6 +285,7 @@ export const homeBounds = (): Rectangle => ({ ...resolveTarget({ kind: 'home' })
  * A newer errand or a drag cancels this one.
  */
 export async function errand(target: Target, action: () => unknown, early = false): Promise<void> {
+  if (!deps.roam()) target = { kind: 'home' };
   const id = ++errandId;
   const moving = phase === 'driving' || phase === 'returning' || phase === 'departing';
   const live = () => {
@@ -332,6 +335,14 @@ export async function visit(rect: Rectangle): Promise<void> {
   const id = ++errandId;
   deps.onPoint(null);
   win.setIgnoreMouseEvents(true); // the click must land on the app behind him
+  if (!deps.roam()) {
+    // From where he stands: he turns to it and stretches out an arm. The frame around it does the rest.
+    const at = { x: rect.x + rect.width / 2 - pos.x, y: rect.y + rect.height / 2 - pos.y };
+    facing = at.x >= SHOULDER.x ? 1 : -1;
+    deps.onMotion({ vel: 0, accel: 0, facing });
+    deps.onPoint(at);
+    return setPhase('working');
+  }
   setPhase('driving');
   await driveTo({ kind: 'rect', rect }, 'quick');
   if (id !== errandId) throw new Cancelled();

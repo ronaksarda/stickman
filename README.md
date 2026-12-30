@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="site/stick.png" alt="Stick, a small stickman, next to speech balloons that show what he is doing" width="720" />
+<img src="site/stick.png" alt="Someone asked how to save a budget as a PDF. A thin blue frame marks the Export button, and a small stickman in the corner says: just click the blue Export button" width="720" />
 
 # Stickman
 
-**A little stickman on your Windows desktop. You tell him what to do, and he does it on your PC.**
+**Stuck in an app? Ask out loud. He points at the button.**
 
 [Website](https://ronaksarda.github.io/stickman/) · [Download](https://github.com/ronaksarda/stickman/releases) · Free and open source
 
@@ -12,11 +12,24 @@
 
 ## What is it?
 
-You talk to him or type. He opens the app, clicks the buttons, writes the text, and tells you when he is done. He works behind your windows, so you can keep using your PC.
+A small stickman in the corner of your Windows desktop. Hold a key and ask. He looks at your screen, marks the button you need, and waits until you have clicked it. Then he marks the next one.
+
+Or say "do it for me". Then he does it himself, behind your windows, so you can keep using your PC. The rest of the time he is tiny and quiet. He does not start a chat by himself.
 
 It is like OpenAI's Skydive, but free, open, and yours to change. You bring your own AI key, or you run the AI on your own PC. The app calls him **Stick**.
 
 It is a free beta made by one person. It works, and it also gets things wrong. Start with small things.
+
+## Who is it for?
+
+| You | You say | He |
+| --- | --- | --- |
+| Learn a new program | "How do I save this as a PDF? Show me." | marks each button, one after the other |
+| Help Mom and Dad with their PC | "What is this window? I'm scared." | says if it looks like a trick, and what to press |
+| Have a messy PC | "Sort my downloads." | shows the plan, waits for your Yes, can put it all back |
+| Study, or read a page full of numbers | "Explain this page to me." | goes through it, with a mark on what he talks about |
+
+He can be wrong about a window. When money is involved, ask a person too.
 
 ## What he can do
 
@@ -37,8 +50,8 @@ It is a free beta made by one person. It works, and it also gets things wrong. S
 - Take orders from a Samsung watch ([how](docs/WATCH.md))
 - Say "brief me": what is on today, what finished or failed, and new downloads. He cannot read your calendar or mail
 - Answer small things at once, without AI and without internet: sums, units, Windows keys, capitals, jokes
-- Offer the next step: two small buttons under his answer, like "And then?" and "Do it for me"
-- Remember what you corrected, and get to know you: one small question a day at most, and you can turn it off
+- Stay out of your way: a tiny figure in the corner, big only while you talk to him, gone in full screen
+- Remember what you corrected, and get to know you: one small question a day at most, if you turn it on
 
 Things you can try:
 
@@ -77,7 +90,7 @@ You need Windows 10 or 11, and about 600 MB of space.
 
 1. Download `Stick-Setup.exe` from [Releases](https://github.com/ronaksarda/stickman/releases) and open it. [Windows warns you](#windows-warns-me).
 2. Give him an AI. The easiest way is a free [Gemini key](https://aistudio.google.com/apikey) from Google. He opens a window for it the first time, and shows you three things to try.
-3. Click the speech balloon next to him and type what you want.
+3. Hold **Ctrl + Alt + Space** and talk. Or move the mouse to him and click the keyboard button to type.
 
 **Where do the keys go?** Right-click his icon near the clock, then **AI keys and setup...**. Every key has a link to get one. Paste it and press **Save keys**. They stay on your PC. Everyone uses their own keys.
 

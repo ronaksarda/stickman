@@ -268,7 +268,7 @@ export const screenTools: Record<string, Tool<any>> = {
       if (marks && !rt.watch()) return explain(shot, ans, marks, ctx.signal);
       // They asked how: then he stays with them until it is done, also when the AI forgets to say that more steps follow.
       if (at && (more || isHowTo(ctx.userText) || SHOW.test(ctx.userText)) && !rt.watch()) return guide(question, goesOn(ctx.userText) && ctx.earlier ? ctx.earlier.slice(-900) : question, shot, ans, at, ctx.signal);
-      // He walks there while he talks. Dragged away or sent somewhere else on the way: fine, the answer stands.
+      // He turns to it while he talks. Dragged away or sent somewhere else on the way: fine, the answer stands.
       if (at && !ctx.signal.aborted) {
         const mine = round;
         void placesOf(shot, [{ at, what: `what this is about: ${ans}` }], ctx.signal).then(async ([spot]) => {

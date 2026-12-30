@@ -39,7 +39,7 @@ describe('drive math', () => {
     const phases: string[] = [];
     let floor = { x: 0, y: 0 };
     const win = { getSize: () => [240, 210], getBounds: () => at, setBounds: (b: typeof at) => void (at = b) };
-    initDrive(win as never, { windowRect: () => null, home: () => ({ corner }), reducedMotion: () => false, onPhase: (p) => (phases.push(p), p === 'crawling' && (floor = { x: at.x, y: at.y })), onMotion: () => undefined, say: () => undefined, onPoint: () => undefined });
+    initDrive(win as never, { windowRect: () => null, home: () => ({ corner }), reducedMotion: () => false, roam: () => true, onPhase: (p) => (phases.push(p), p === 'crawling' && (floor = { x: at.x, y: at.y })), onMotion: () => undefined, say: () => undefined, onPoint: () => undefined });
     dragStart({ x: 620, y: 250 });
     for (const x of [750, 880, 1000]) vi.advanceTimersByTime(16), dragMove({ x, y: 250 });
     expect(dragEnd()).toBeNull();
@@ -56,7 +56,7 @@ describe('drive math', () => {
     const phases: string[] = [];
     const point = vi.fn();
     const win = { getSize: () => [240, 210], getBounds: () => at, setBounds: (b: typeof at) => void (at = b), setIgnoreMouseEvents: () => undefined };
-    initDrive(win as never, { windowRect: () => null, home: () => ({ corner: 'br' }), reducedMotion: () => false, onPhase: (p) => phases.push(p), onMotion: () => undefined, say: () => undefined, onPoint: point });
+    initDrive(win as never, { windowRect: () => null, home: () => ({ corner: 'br' }), reducedMotion: () => false, roam: () => true, onPhase: (p) => phases.push(p), onMotion: () => undefined, say: () => undefined, onPoint: point });
     const way = visit({ x: 100, y: 100, width: 50, height: 20 }).then(() => 'there', () => 'called back');
     await vi.advanceTimersByTimeAsync(200);
     turnBack();
@@ -75,4 +75,18 @@ it('standing still he needs no 60 pictures a second', async () => {
   let fast = 0;
   for (let i = 1; i <= 80; i++) if (step(look, i / 8, 1 / 8) && i > 24) fast++;
   expect(fast).toBe(0);
+});
+
+it('stays in his corner and only points, unless he may walk', async () => {
+  const at = { x: 752, y: 582, width: 240, height: 210 };
+  const setBounds = vi.fn();
+  const through = vi.fn();
+  const point = vi.fn();
+  const phases: string[] = [];
+  initDrive({ getSize: () => [240, 210], getBounds: () => at, setBounds, setIgnoreMouseEvents: through } as never, { windowRect: () => null, home: () => ({ corner: 'br' }), reducedMotion: () => false, roam: () => false, onPhase: (p) => phases.push(p), onMotion: () => undefined, say: () => undefined, onPoint: point });
+  await visit({ x: 100, y: 100, width: 50, height: 20 });
+  expect(setBounds).not.toHaveBeenCalled();
+  expect(through).toHaveBeenCalledWith(true); // a click under him lands on the app
+  expect(phases).toEqual(['working']);
+  expect(point.mock.lastCall![0]).toEqual({ x: 125 - 752, y: 110 - 582 });
 });

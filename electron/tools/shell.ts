@@ -147,13 +147,13 @@ export async function runCommand(command: string, signal: AbortSignal): Promise<
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', 'Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine())))'], { cwd: homedir(), env: { ...cleanEnv(), STICK_THAT: that }, windowsHide: true });
     let out = '';
     let late = false;
-    const add = (d: Buffer) => (out = (out + d.toString('utf8')).slice(-200_000));
+    const add = (d: string) => (out = (out + d).slice(-200_000));
     // The command may have started others: end the whole tree, not only PowerShell.
     const kill = () => void spawn('taskkill.exe', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }).on('error', () => p.kill());
     const timer = setTimeout(() => ((late = true), kill()), TIMEOUT);
     signal.addEventListener('abort', kill, { once: true });
-    p.stdout.on('data', add);
-    p.stderr.on('data', add);
+    p.stdout.setEncoding('utf8').on('data', add); // a letter cut in two between pieces is put together again
+    p.stderr.setEncoding('utf8').on('data', add);
     p.stdin.on('error', () => undefined);
     p.on('error', rej);
     // A server it started keeps the line open for ever. PowerShell itself is done, so stop listening.

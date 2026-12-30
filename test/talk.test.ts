@@ -70,6 +70,22 @@ it('a wrong start is said again, right this time', async () => {
   expect([heard, n]).toEqual([[50], 2]);
 });
 
+it('words that start late are waited for, then he is heard', async () => {
+  const { talk } = await import('../electron/talk');
+  reply = (send) => [sound(100), said('that window? '), sound(100), said("It's a trick. Don't call them."), end].forEach(send);
+  const heard: number[] = [];
+  expect((await talk("Okay, so that window? It's a trick. Don't call them.", (p) => heard.push(p.length))).pcm?.length).toBe(200);
+  expect(heard).toEqual([100, 100]);
+});
+
+it('a model that sends sound without words is not asked again', async () => {
+  const { talk } = await import('../electron/talk');
+  let n = 0;
+  reply = (send) => (n++ ? [sound(50), said('All sorted now.'), end] : [sound(100), end]).forEach(send);
+  expect((await talk('All sorted now.', () => undefined)).pcm?.length).toBe(50);
+  expect(new Set(used).size).toBe(2);
+});
+
 it('a full model hands the line to the next one, and with none left he says so at once', async () => {
   const { talk } = await import('../electron/talk');
   let full = 1;
@@ -108,6 +124,14 @@ it('knows his line from another one', async () => {
   const { sameLine } = await import('../electron/talk');
   for (const [line, heard] of [['Done.', 'Done.'], ['Twelve files, four folders.', '12 files, four'], ["I'm on it now.", 'I\u2019m on'], ['Kal subah 9 baje.', 'कल सुबह 9 बजे'], ['What is the capital of France?', 'What is the'], ['Hello there.', ''], ['आपकी फ़ाइलें तैयार हैं', 'आपकी फाइलें तैयार हैं'], ['Moved 12 files.', 'Moved twelve files.']]) expect(sameLine(line, heard), heard).toBe(true);
   for (const [line, heard] of [['What is the capital of France?', 'Paris is it. '], ['How are you?', "I'm doing great, thanks"], ['Delete all my files.', "I can't do that. "], ['Beans: 3. Not 2.', 'Got it, three beans '], ['फ़ाइलें कहाँ हैं बताओ', 'मुझे नहीं पता कि']]) expect(sameLine(line, heard), heard).toBe(false);
+});
+
+it('written words that start late are still his line, an answer is not', async () => {
+  const { sameLine } = await import('../electron/talk');
+  const line = "Okay, so that window? It's a trick. Don't call them.";
+  expect(sameLine(line, "that window? It's a trick. Don't")).toBe(true);
+  expect(sameLine(line, 'that window? It is')).toBe(false); // too little to be sure
+  expect(sameLine('What is the capital of France?', 'The capital of France is Paris, my friend')).toBe(false);
 });
 
 it('a line that is cut short or swapped for another word is not kept for next time', async () => {

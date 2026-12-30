@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chipsFor, fresh, jobShown, nameIn, QUESTIONS, readReply, readState, shouldAsk, welcome, type State } from '../electron/curious';
+import { fresh, nameIn, QUESTIONS, readReply, readState, shouldAsk, type State } from '../electron/curious';
 
 const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-24T12:00:00');
@@ -42,22 +42,5 @@ it('finds a name, and does not take a sentence for one', () => {
 
 it('a damaged file is not a reason to ask all day', () => {
   expect(readState(null)).toEqual(fresh());
-  expect(readState({ asked: { name: 'x', a: 5 }, last: 'soon', ignored: 1 })).toEqual({ asked: { a: 5 }, last: 0, ignored: 1, jobs: 0, jobAt: 0 });
-});
-
-it('greets with what he knows', () => {
-  const at = new Date('2026-12-24T09:00:00');
-  expect(new Set(Array.from({ length: 12 }, () => welcome({}, at))).size).toBeGreaterThan(8); // not the same words every morning
-  expect(welcome({ name: 'Dad' }, at)).toMatch(/^Good morning, Dad\. ./);
-  expect(welcome({ name: 'Dad', 'working on': 'a website.' }, at)).toBe('Good morning, Dad. Last I heard you were on a website. Need a hand?');
-});
-
-it('"Right / Not right" ignored three times: a week without, then again', () => {
-  let s = fresh();
-  for (let i = 0; i < 3; i++) (expect(chipsFor('agent.do', s, NOW)).toHaveLength(2), (s = readState(jobShown(s, NOW))));
-  expect(chipsFor('agent.do', s, NOW + 6 * 24 * HOUR)).toEqual([]);
-  expect(chipsFor('folder.sort', s, NOW)).toEqual(['Undo the sort']); // only the two that ask
-  expect(chipsFor('agent.do', s, NOW + 8 * 24 * HOUR)).toHaveLength(2);
-  expect(jobShown(s, NOW + 8 * 24 * HOUR).jobs).toBe(1);
-  expect(chipsFor('timer.set', s, NOW)).toEqual([]);
+  expect(readState({ asked: { name: 'x', a: 5 }, last: 'soon', ignored: 1 })).toEqual({ asked: { a: 5 }, last: 0, ignored: 1 });
 });

@@ -31,32 +31,49 @@ let mouth = 0; // 0..1, from audio amplitude
 const FAST: GuyState[] = ['departing', 'driving', 'arriving', 'working', 'returning', 'parking', 'talking', 'listening', 'thinking', 'held', 'falling', 'crawling'];
 let last = performance.now();
 let wake = 0;
+let frame = 0;
 let audioLevel: (() => number) | null = null; // declared before first loop() call (TDZ)
+// With nothing to do he shrinks to a small figure in the corner. Your mouse near him, your voice or his own line make him big again.
+const REST = 0.45;
+const FEET = { x: 120, y: 206 };
+let size = 1;
+let awakeAt = last;
+let near = false;
+const bubble = $<HTMLDivElement>('bubble');
+/** Is this point of the window on him, as big as he is now? */
+const touches = (x: number, y: number) => onHim(FEET.x + (x - FEET.x) / size, FEET.y + (y - FEET.y) / size, state);
 // Draw one picture, then plan the next one. That is all an animation is: many pictures, one after the other.
 function loop() {
+  clearTimeout(wake);
+  cancelAnimationFrame(frame); // also called from outside, to wake him at once: never two loops
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (audioLevel) mouth = audioLevel();
   const t = now / 1000;
-  const look = { state, ...motion, mouth, point: prop === 'blind' ? null : point, prop, still: reducedMotion };
-  const moving = step(look, t, dt);
+  const resting = (state === 'idle' || state === 'asleep') && bubble.hidden && !near && !talkOpen && !peeking && !point;
+  if (!resting) awakeAt = now;
+  const to = now - awakeAt > 4000 ? REST : 1;
+  size = reducedMotion || Math.abs(to - size) < 0.01 ? to : size + (to - size) * Math.min(1, dt * 9);
+  const tiny = size === REST; // then he stands still, too: nothing moves in the corner of your eye
+  const look = { state, ...motion, mouth, point: prop === 'blind' ? null : point, prop, still: reducedMotion || tiny };
+  const moving = step(look, t, dt) || size !== to;
   const dpr = window.devicePixelRatio || 1;
   const w = Math.round(canvas.clientWidth * dpr);
   const h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) (canvas.width = w), (canvas.height = h);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  ctx.setTransform(dpr * size, 0, 0, dpr * size, FEET.x * (1 - size) * dpr, FEET.y * (1 - size) * dpr);
+  canvas.style.opacity = String(0.6 + 0.4 * ((size - REST) / (1 - REST)));
   draw(ctx, look, t);
-  clearTimeout(wake);
-  if (!reducedMotion && (moving || mouth > 0.05 || FAST.includes(state))) requestAnimationFrame(loop);
-  else wake = window.setTimeout(loop, state === 'asleep' ? 333 : 125);
+  if (!reducedMotion && (moving || mouth > 0.05 || FAST.includes(state))) frame = requestAnimationFrame(loop);
+  else wake = window.setTimeout(loop, tiny ? 500 : state === 'asleep' ? 333 : 125);
 }
 loop();
 
 // ---------- bubble + playback ----------
 
-const bubble = $<HTMLDivElement>('bubble');
 const lineEl = $<HTMLDivElement>('line');
 let bubbleTimer = 0;
 const AWAY: GuyState[] = ['departing', 'driving', 'arriving', 'working', 'returning', 'held', 'falling', 'crawling'];
@@ -128,7 +145,7 @@ function typeOut(text: string): number {
 
 // ---------- speech queue: every line finishes before the next one starts, nothing gets cut in half ----------
 
-type Line = { id: number; text: string; bytes?: Uint8Array | null; pieces?: (Uint8Array | null)[]; late?: boolean };
+type Line = { id: number; text: string; bytes?: Uint8Array | null; pieces?: (Uint8Array | null)[] };
 const queue: Line[] = [];
 let active: Line | null = null;
 let waitAudio = 0;
@@ -142,7 +159,7 @@ function enqueue(id: number, text: string) {
 
 function gotAudio(id: number, bytes: Uint8Array | null) {
   const it = active?.id === id ? active : queue.find((q) => q.id === id);
-  if (!it || it.late) return;
+  if (!it) return;
   it.bytes = bytes;
   if (it === active && !player) {
     clearTimeout(waitAudio);
@@ -153,7 +170,7 @@ function gotAudio(id: number, bytes: Uint8Array | null) {
 /** A line that he starts to say while the rest is still on its way. */
 function gotPiece(id: number, pcm: Uint8Array | null) {
   const it = active?.id === id ? active : queue.find((q) => q.id === id);
-  if (!it || it.late) return;
+  if (!it) return;
   (it.pieces ??= []).push(pcm);
   if (it !== active) return;
   clearTimeout(waitAudio);
@@ -173,8 +190,8 @@ function pump() {
   if (it.bytes !== undefined) return speakLine(it);
   // Voice on: wait for the audio stream or finish after reading time
   const read = typing + Math.max(2000, it.text.length * 55);
-  // main always answers, with null when there is no sound. On a Wi-Fi that swallows everything that takes too long: then Windows reads.
-  waitAudio = window.setTimeout(() => (voiceOn ? ((it.late = true), readAloud(it)) : finish(it)), voiceOn ? 15_000 : read);
+  // main always answers, with null when there is no sound. On a Wi-Fi that swallows everything that takes too long.
+  waitAudio = window.setTimeout(() => finish(it), voiceOn ? 12_000 : read);
 }
 
 function finish(it: Line) {
@@ -184,7 +201,7 @@ function finish(it: Line) {
   spoken(it.id);
   if (queue.length) return pump();
   clearTimeout(bubbleTimer); // your words may have set one: it would hide his next line
-  bubbleTimer = window.setTimeout(() => (bubble.hidden = true), 3000); // time to finish reading
+  bubbleTimer = window.setTimeout(() => (bubble.hidden = true), 1500); // time to finish reading
   offer();
 }
 
@@ -192,7 +209,6 @@ function finish(it: Line) {
 function stopAudio() {
   queue.length = 0;
   setChips([]);
-  speechSynthesis.cancel();
   player?.stop();
   player = null;
   audioLevel = null;
@@ -201,25 +217,8 @@ function stopAudio() {
   if (active) (lineEl.textContent = active.text), finish(active);
 }
 
-const speakLine = (it: Line) => (it.bytes ? play(it) : readAloud(it));
-
-/** No voice from the service (no key, no credit, offline): Windows has one built in. */
-function readAloud(it: Line) {
-  const u = new SpeechSynthesisUtterance(it.text);
-  const man = speechSynthesis.getVoices().filter((v) => v.localService && /david|mark|guy|george|ravi/i.test(v.name)); // reads English lines only: he answers Hindi in Hindi
-  if (man.length && /^[\x20-\x7e\u2010-\u2026]*$/.test(it.text)) u.voice = man.find((v) => v.lang === navigator.language) ?? man[0];
-  audioLevel = () => 0.25 + 0.25 * Math.sin(performance.now() / 60);
-  const end = () => {
-    if (active !== it) return;
-    audioLevel = null;
-    mouth = 0;
-    finish(it);
-  };
-  u.onend = end;
-  u.onerror = end;
-  waitAudio = window.setTimeout(end, 4000 + it.text.length * 110); // Windows without any voice installed never answers
-  speechSynthesis.speak(u);
-}
+/** No voice this time (no key, no credit, offline): the words stay up long enough to read. The robot voice of Windows is worse than none. */
+const speakLine = (it: Line) => (it.bytes ? play(it) : void (waitAudio = window.setTimeout(() => finish(it), 1500 + it.text.length * 55)));
 
 /** Opens his mouth as wide as the sound is loud. off() closes it again. */
 function mouthOn() {
@@ -427,8 +426,6 @@ function stopListening() {
 }
 
 const talkBtn = $<HTMLButtonElement>('collapse');
-const muteBtn = $<HTMLButtonElement>('mute');
-muteBtn.addEventListener('click', () => api.send({ c: 'mute' }));
 talkBtn.addEventListener('click', () => api.send({ c: 'toggleTalk' }));
 $('halt').addEventListener('click', () => api.send({ c: 'stop' }));
 $('more').addEventListener('click', () => api.send({ c: 'menu' }));
@@ -445,9 +442,11 @@ function report(over: boolean) {
 
 function mouseAt(x: number, y: number) {
   if (dragging) return;
-  document.body.classList.toggle('near', y > 90); // his buttons only show while the mouse is around
+  near = near ? y > 90 : y > 206 - 125 * size && Math.abs(x - FEET.x) < 40; // only when you go for him, not when you pass by
+  document.body.classList.toggle('near', near); // his buttons only show then
+  if (near && size === REST) loop();
   const el = x < 0 ? null : document.elementFromPoint(x, y);
-  report(!!el?.closest('.hit') || (el === canvas && onHim(x, y, state)));
+  report(!!el?.closest('.hit') || (el === canvas && touches(x, y)));
 }
 
 // ---------- drag (sprite only) ----------
@@ -456,12 +455,12 @@ let down: { x: number; y: number; id: number } | null = null;
 // Right-click the guy: the same menu as the tray, so Quit is always one click away.
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (onHim(e.clientX, e.clientY, state)) api.send({ c: 'menu' });
+  if (touches(e.clientX, e.clientY)) api.send({ c: 'menu' });
 });
 
 // Press, move, let go. Moved more than 4 pixels? Then it is dragging. Otherwise it was a click, and a click means "listen".
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !onHim(e.clientX, e.clientY, state)) return;
+  if (e.button !== 0 || !touches(e.clientX, e.clientY)) return;
   down = { x: e.screenX, y: e.screenY, id: e.pointerId };
   canvas.setPointerCapture(e.pointerId);
 });
@@ -490,7 +489,9 @@ api.on((ev: CouchEvent) => {
   switch (ev.t) {
     case 'state':
       state = ev.state;
+      if (size === REST) loop();
       document.body.classList.toggle('away', AWAY.includes(state));
+      document.body.classList.toggle('busy', !['idle', 'asleep', 'sulking'].includes(state));
       return;
     case 'motion':
       motion = { vel: ev.vel, facing: ev.facing };
@@ -508,7 +509,7 @@ api.on((ev: CouchEvent) => {
       setChips([]);
       showBubble();
       lineEl.textContent = ev.text;
-      bubbleTimer = window.setTimeout(() => (bubble.hidden = true), 6000);
+      bubbleTimer = window.setTimeout(() => (bubble.hidden = true), 3500);
       return;
     case 'say':
       return enqueue(ev.id, ev.text);
@@ -558,8 +559,6 @@ api.on((ev: CouchEvent) => {
     case 'settings':
       reducedMotion = ev.reducedMotion;
       voiceOn = ev.voice && !ev.muted;
-      muteBtn.textContent = ev.muted ? '🔇' : '🔊';
-      muteBtn.setAttribute('aria-pressed', String(ev.muted));
       return;
   }
 });

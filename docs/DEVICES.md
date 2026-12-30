@@ -24,4 +24,4 @@ Real devices work over your home network only: Philips Hue, Home Assistant, Shel
    ```
 
    Home Assistant entries need `"host"`, `"entity"` (like `light.kitchen`) and `"token"` (a long-lived access token, kept in this local file).
-3. **Say it.** *"Turn on the lamp."* He walks to the lamp's tile, presses the button, reads the state back, and tells you if it didn't take.
+3. **Say it.** *"Turn on the lamp."* He opens the lamp's tile, presses the button, reads the state back, and tells you if it didn't take.

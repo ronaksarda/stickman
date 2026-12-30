@@ -173,7 +173,7 @@ export function savePermissions(c: { roots: string[]; voice: boolean; simHome: b
   void checkBrain(); // the buttons on the last page need it
 }
 
-/** The last page is up: he walks to the button that comes next and points at it. No AI needed. r = where it is on the page. */
+/** The last page is up: he points at the button that comes next. No AI needed. r = where it is on the page. */
 export function showFirst(r: Rect) {
   if (!page || page.isDestroyed()) return;
   const c = page.getContentBounds();

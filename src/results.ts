@@ -309,9 +309,9 @@ api.on((ev) => {
       thinking(false);
       // Chat closed: a new line replaces a card that is only for reading, and a long one gets a card of its own.
       if (!chatOpen && card && !asking && !card.classList.contains('stay') && !card.querySelector('.set:not(.done)') && Date.now() - cardAt > 2500) dismiss();
-      if (ev.text === shown && !ev.card) return; // the card above says it word for word
+      if (ev.text === shown && (card || !ev.card)) return; // the card above says it word for word
       const li = balloon('him', ev.text);
-      if (ev.card && !card) present(li, 8000 + ev.text.length * 60);
+      if (ev.card && !card) present(li, 4000 + ev.text.length * 60);
       return;
     case 'status':
       thinking(false);
@@ -320,7 +320,7 @@ api.on((ev) => {
       return thinking(BUSY.includes(ev.state));
     case 'card':
       shown = ev.body;
-      return present(balloon('him', answerBody(ev.title, ev.body)), ev.stay ? 0 : Math.min(60_000, 10_000 + ev.body.length * 60), ev.stay);
+      return present(balloon('him', answerBody(ev.title, ev.body)), ev.stay ? 0 : Math.min(60_000, 4000 + ev.body.length * 60), ev.stay);
     case 'cards': {
       if (!ev.items.length) return;
       for (const old of log.querySelectorAll('.set:not(.done)')) old.classList.add('done'); // only the newest list can be picked from
@@ -359,7 +359,6 @@ api.on((ev) => {
       return;
     case 'dock':
       document.body.classList.toggle('right', ev.side === 'right');
-      document.body.classList.toggle('no-tail', !ev.tail);
       return;
   }
 });

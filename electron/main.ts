@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { z } from 'zod';
-import { anyCloudKey } from './lanes';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { ASKS_HELP, HELP, HELP_SAID, line, type LineKind } from './persona';
 import { warm } from './talk';
@@ -43,7 +42,7 @@ import { adapterFor } from './devices/adapters';
 import { onDeviceState } from './tools/devices';
 import { cardAction, fileTools, resetIndex, setRoots, startIndex } from './tools/files';
 import { warmUp } from './tools/hands';
-import { keyDown } from './tools/ui';
+import { keyDown, runPs } from './tools/ui';
 import { keyCode, untilUp } from './hold';
 import { dim, SITES } from './tools/local';
 import { playerBounds } from './tools/media';
@@ -138,7 +137,12 @@ function pushState() {
   emit(results, { t: 'state', state: guy === 'thinking' && !agentBusy ? 'thinking' : state });
 }
 
+let gone = false; // hidden while something fills the screen
+function comeBack() {
+  if (gone) (gone = false), couch.showInactive();
+}
 function setGuy(s: GuyState) {
+  if (s !== 'idle' && s !== 'asleep') comeBack();
   guy = s;
   pushState();
   if (sleepTimer) clearTimeout(sleepTimer);
@@ -154,6 +158,7 @@ function sulk() {
 /** Bubble first, voice after. Every voice line also shows as text. */
 function say(text: string, cacheAudio = false) {
   const id = ++sayId;
+  comeBack();
   emit(couch, { t: 'say', id, text });
   const card = text.length > 130 && !chatOpen && !results.isVisible(); // more than fits over his head
   if (card) peek();
@@ -163,7 +168,7 @@ function say(text: string, cacheAudio = false) {
   if (guy === 'idle') setGuy('talking');
   if (!settings.voice || settings.muted || onPhone) return;
   void speak(hide(text), cacheAudio, (pcm) => settings.muted || emit(couch, { t: 'piece', id, pcm }), () => sayId - id <= 5).then((bytes) => { // his page keeps five waiting lines: no sound for an older one, it would hold up the rest
-    if (voiceUsedUp()) say('My voice is used up for this month. Windows reads for me until then.');
+    if (voiceUsedUp()) status('My voice is used up for this month, so I write.');
     if (bytes === true) return emit(couch, { t: 'piece', id, pcm: null });
     if (settings.muted) return;
     emit(couch, { t: 'audio', id, bytes }); // the couch queues lines in order
@@ -298,7 +303,7 @@ function createTalk() {
   void results.loadURL(pageUrl('results'));
 }
 
-/** Beside his home corner, tail at his head. Off to the side of the video player when that is open. */
+/** Beside his home corner. Off to the side of the video player when that is open. */
 function dockTalk() {
   if (!results || results.isDestroyed()) return;
   const h = drive.homeBounds();
@@ -314,8 +319,8 @@ function dockTalk() {
   const clash = p && x < p.x + p.width && p.x < x + width && y < p.y + p.height && p.y < y + height;
   if (clash) x = Math.max(area.x, p.x - width - 12);
   results.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
-  emit(couch, { t: 'dock', side: left ? 'left' : 'right', tail: false });
-  emit(results, { t: 'dock', side: left ? 'left' : 'right', tail: !clash && Math.abs(want - y) < 20 });
+  emit(couch, { t: 'dock', side: left ? 'left' : 'right' });
+  emit(results, { t: 'dock', side: left ? 'left' : 'right' });
 }
 
 function showTalk(on: boolean, focus = false) {
@@ -323,6 +328,7 @@ function showTalk(on: boolean, focus = false) {
   for (const w of [couch, results]) emit(w, { t: 'talk', open: on });
   buildTray();
   if (!on) return results.hide();
+  comeBack();
   dockTalk();
   if (focus) {
     results.show();
@@ -430,31 +436,6 @@ function startFiles() {
   if (indexing) return setRoots(settings.roots);
   indexing = true;
   startIndex();
-}
-
-/** Edge 48: name each missing key once (ever), say what still works. Never the key values. */
-function keyNotices() {
-  const file = join(app.getPath('userData'), 'key-notices.json');
-  let told: string[] = [];
-  try {
-    const was: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (Array.isArray(was)) told = was;
-  } catch {
-    // first time
-  }
-  const missing: [string, boolean, string][] = [
-    ['ELEVENLABS_API_KEY', !sttReady(), "I can't hear you yet. A free Gemini, Groq or ElevenLabs key fixes that. Until then, type."],
-    ['SERPAPI_API_KEY', !process.env.SERPAPI_API_KEY, "I can't search the web or YouTube yet. That takes a free SerpApi key."],
-    ['GEMINI_API_KEY', settings.brain === 'gemini' && !anyCloudKey(), "I can't think yet. A free Gemini, Groq or OpenRouter key fixes that."],
-  ];
-  const now = missing.filter(([k, gone]) => gone && !told.includes(k));
-  if (!now.length) return;
-  showCard('Missing keys', [...now.map(([, , what]) => what), 'To add one: right-click me, then AI keys and setup.'].join('\n'));
-  try {
-    writeFileSync(file, JSON.stringify([...told, ...now.map(([k]) => k)]));
-  } catch {
-    // told again next time
-  }
 }
 
 async function doForgetMe() {
@@ -857,7 +838,6 @@ const Cmd = z.discriminatedUnion('c', [
   z.object({ c: z.literal('cardGone') }),
   z.object({ c: z.literal('closeChat') }),
   z.object({ c: z.literal('toggleTalk') }),
-  z.object({ c: z.literal('mute') }),
   z.object({ c: z.literal('talkReady') }),
   z.object({ c: z.literal('stop') }),
   z.object({ c: z.literal('hideDevices') }),
@@ -983,8 +963,6 @@ function onCmd(e: IpcMainEvent, raw: unknown) {
       return;
     case 'text':
       return typed(cmd.text);
-    case 'mute':
-      return setMuted(!settings.muted);
     case 'toggleTalk':
       return showTalk(!chatOpen, !chatOpen);
     case 'mic':
@@ -1274,6 +1252,7 @@ function buildTray() {
         },
         { label: 'Dim screen', click: () => dim(60) },
         { label: 'Undim screen', click: () => dim(0) },
+        { label: 'Let him walk around', type: 'checkbox', checked: settings.roam, click: (i) => saveAndApply({ roam: i.checked }) },
         { label: 'Reduced motion', type: 'checkbox', checked: settings.reducedMotion, click: (i) => saveAndApply({ reducedMotion: i.checked }) },
         // Only the installed app: from the source code Windows would start a bare Electron.
         ...(app.isPackaged ? [{ label: 'Start with Windows', type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: (i: Electron.MenuItem) => app.setLoginItemSettings({ openAtLogin: i.checked }) }] : []),
@@ -1584,15 +1563,11 @@ app.whenReady().then(() => {
       emit(results, { t: 'confirm', id, ...info });
     },
     closeConfirm: () => emit(results, { t: 'closeConfirm' }),
-    chips: (tool, text) => {
+    chips: (tool) => {
       if (watchOut || onPhone || chatOpen) return; // nobody sees his balloon
-      if (tool.startsWith('code.') && settings.brain === 'gemini' && !settings.sendFileContents) return; // he may not read it, so he could not change it
-      const list = curious.chipsFor(tool, curiosity).filter((c) => c !== 'Make it harder' || /\bgame|snake|quiz|puzzle|tetris|pong|\bplay/i.test(text));
-      emit(couch, { t: 'chips', list });
-      if (tool === 'agent.do' && list.length) (curiosity = curious.jobShown(curiosity)), saveCuriosity();
+      if (tool === 'folder.sort') emit(couch, { t: 'chips', list: ['Undo the sort'] });
     },
     rated: (ok) => {
-      (curiosity = { ...curiosity, jobs: 0 }), saveCuriosity();
       if (ok) emit(couch, { t: 'nod' });
     },
     offerShortcut: (step) => {
@@ -1622,6 +1597,7 @@ app.whenReady().then(() => {
 
     home: () => settings.homeCorner,
     reducedMotion: () => settings.reducedMotion || osReducedMotion,
+    roam: () => settings.roam,
     onPhase: (p) => {
       phase = p;
       if (p === 'idle' && (guy === 'delivering' || guy === 'thinking')) guy = 'idle';
@@ -1654,14 +1630,26 @@ app.whenReady().then(() => {
   // What he says before his page has loaded would be lost.
   const loaded = (w: BrowserWindow) => new Promise<void>((r) => (w.webContents.isLoading() ? w.webContents.once('did-finish-load', () => r()) : r()));
   void Promise.all([loaded(couch), loaded(results)]).then(() => {
-    summon(settings.onboarded ? curious.welcome(aboutUser()) : "Hi, I'm Stick, your helper. Setup takes two minutes, I'll guide you.");
+    if (!settings.onboarded) summon("Hi, I'm Stick, your helper. Setup takes two minutes, I'll guide you."); // later he starts without a word
     registerHotkey();
     if (registryNote) say(registryNote);
-    if (settings.onboarded) keyNotices(), void checkBrain(false); // setup shows both by itself
+    if (settings.onboarded) void checkBrain(false); // setup shows both by itself
     startSchedules(); // late reminders too
     setWake();
   });
   setInterval(maybeAsk, 60_000).unref();
+  // A film, a game, slides: he is gone until it is over, or until he is called.
+  setInterval(() => {
+    const calm = () => (guy === 'idle' || guy === 'asleep') && phase === 'idle' && !agentBusy && !turn && !results.isVisible();
+    if (!calm()) return;
+    void runPs('[CouchWin32]::Bare([CouchWin32]::GetForegroundWindow())', 3000).then((s) => {
+      const [x, y, width, height] = s.trim().split(' ').map(Number);
+      const his = screen.getDisplayMatching(couch.getBounds()).bounds;
+      const r = height ? screen.screenToDipRect(null, { x, y, width, height }) : null;
+      if (!r || Math.abs(r.x - his.x) + Math.abs(r.y - his.y) + Math.abs(r.width - his.width) + Math.abs(r.height - his.height) > 4) comeBack();
+      else if (calm() && !gone) (gone = true), couch.hide();
+    }, () => undefined);
+  }, 4000).unref();
   // Well-known names help the speech service to write "WhatsApp" and not "what's up". What is installed or open here is not sent.
   setHints({ speaks: settings.speaks, apps: Object.values(SITES).map((x) => x.tabs[0]) });
   if (settings.onboarded) startFiles(); // folders were picked already, even if the questions were skipped
