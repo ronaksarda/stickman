@@ -252,9 +252,12 @@ async function probe(u: URL, signal: AbortSignal) {
   return { type, size, name };
 }
 
+/** Without extra keys: his own hidden browser does it, step by step. */
+const inOwnBrowser = async (goal: string, ctx: Ctx) => (await import('./hands.js')).handsTools['agent.do'].run({ goal: `${ctx.userText}\n(${goal} Change nothing on this PC.)` }, ctx);
+
 export const webTools: Record<string, Tool<any>> = {
   'web.find': {
-    run: (a, ctx) => find(a, ctx),
+    run: async (a, ctx) => (browserReady() ? find(a, ctx) : inOwnBrowser(`Find on ${a.site}: ${a.query}. Search it with open https://duckduckgo.com/html/?q=${encodeURIComponent(`site:${a.site} ${a.query}`)}, then answer with the best match and its address.`, ctx)),
   },
   'web.search': {
     async run(a: { query: string }, ctx) {
@@ -263,7 +266,9 @@ export const webTools: Record<string, Tool<any>> = {
         throw e;
       });
       if (!r?.facts) {
-        // No search key, or its limit is used up: the user's own browser still works.
+        // No search key, or its limit is used up: he looks it up in his own hidden browser and answers. Without a result the user gets the search page.
+        const own = await inOwnBrowser(`Look this up on the web and answer it. Start with open https://duckduckgo.com/html/?q=${encodeURIComponent(a.query)}, then read.`, ctx);
+        if (!own.failed) return own;
         const open = await goToPage(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`, `${a.query} - Google Search`);
         return { say: open ?? 'Opened the search in your browser.' };
       }
@@ -275,6 +280,7 @@ export const webTools: Record<string, Tool<any>> = {
     async run(a: { ref?: string; url?: string; question: string }, ctx) {
       const u = await urlOf(a, ctx);
       const domain = u.hostname.replace(/^www\./, '');
+      if (!browserReady()) return inOwnBrowser(`Open ${u.href}, read it, and answer: ${a.question}`, ctx);
       return withBrowser(async (page) => {
         const r = await load(page, u.href, domain);
         if (!r.ok) throw new ToolError(WHY[r.why]);

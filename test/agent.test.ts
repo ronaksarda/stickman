@@ -665,3 +665,11 @@ it.skipIf(spawnSync('net', ['session']).status === 0)('an old text file keeps it
   expect(readFileSync(join(dir, 'a.txt')).toString('latin1')).toBe('caf\xe9 new');
   rmSync(dir, { recursive: true });
 });
+
+it('a bug in a file of theirs goes to the agent, a wish for his own project does not', () => {
+  const change = { tool: 'code.change', args: { what: 'fix the bug' } } as const;
+  const find = { tool: 'file.search', args: { nameHints: ['shop'] } } as const;
+  expect(toAgent([change] as never, 'shop.js in my documents crashes, find the bug and fix it')[0].tool).toBe('agent.do');
+  expect(toAgent([find, change] as never, 'my shop script crashes, fix it')[0].tool).toBe('agent.do');
+  expect(toAgent([change] as never, 'make the snake faster')[0].tool).toBe('code.change');
+});

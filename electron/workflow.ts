@@ -28,7 +28,7 @@ import { isEcho, judgeTone, line, smallTalk, type LineKind, type Tone } from './
 import { givenByUser, hide } from './private';
 import { anyCloudKey } from './lanes';
 import { invented, onlyAsks } from './agent';
-import { COUNTS, THEIRS, missing, addOpen, appJob, FOR_LATER, goesOn, isHowTo, onlyLooks, savesThat, RETRY_AS_AGENT, parseQuickPower, quickSteps, catalog, createConfirm, isRef, judgeStep, parsePick, routeDim, takeConfirm, toAgent, type Step } from './policy';
+import { COUNTS, FRESH, THEIRS, missing, addOpen, appJob, FOR_LATER, goesOn, isHowTo, onlyLooks, savesThat, RETRY_AS_AGENT, parseQuickPower, quickSteps, catalog, createConfirm, isRef, judgeStep, parsePick, routeDim, takeConfirm, toAgent, type Step } from './policy';
 import { listDevices, resolveDevice } from './devices/registry';
 import { kindOf, noDeviceLine } from './tools/devices';
 import { tools } from './tools';
@@ -312,6 +312,9 @@ const planStep: Stage<S> = {
       const { reply } = out.plan;
       // The planner has not opened a file: a total it says is made up.
       if (!out.plan.steps.length && COUNTS.test(s.text) && THEIRS.test(s.text) && invented(reply, [s.text, profileSummary(), ...turns.flatMap((t) => [t.user, t.reply])].join('\n')).length) return { ...s, steps: [{ tool: 'agent.do', args: { goal: s.text.slice(0, 4000) } }] };
+      // "Why does it crash?" after a job on a file: he only remembers his one line about it, and made the reason up. So he looks again.
+      if (!out.plan.steps.length && madeFile && turns.length && /\b(?:it|that|this)\b/i.test(s.text) && /^(?:and |but |so |ok |okay )?(?:why|how|where|what|explain)\b/i.test(s.text.trim())) return { ...s, steps: [{ tool: 'agent.do', args: { goal: `${s.text.slice(0, 1000)}\n(It is about my last request: "${turns.at(-1)!.user}". Look at the file and its older copy, then answer. Change nothing.)` } }] };
+      if (!out.plan.steps.length && FRESH.test(s.text) && !THEIRS.test(s.text) && /\?|^(?:what|who|when|how|which|is|are|tell)\b/i.test(s.text.trim())) return { ...s, steps: [{ tool: 'web.search', args: { query: s.text.slice(0, 200) } }] };
       if (!out.plan.steps.length && reply.length > 170) {
         ui.card('Answer', reply);
         return { ...s, reply: brief(reply), full: reply };

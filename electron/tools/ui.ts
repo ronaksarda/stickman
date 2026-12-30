@@ -818,9 +818,11 @@ function killPs() {
 // Not killed: it may hold a window see-through for a moment. It puts that back, then ends by itself.
 app?.on?.('before-quit', () => psProc?.stdin.end());
 
+let psWarm = false; // it answered once: from then on it is quick
 function ensurePs(): ChildProcessWithoutNullStreams {
   if (psProc && !psProc.killed && psProc.exitCode === null) return psProc;
   psBuf = '';
+  psWarm = false;
   // The script goes in as the first line of stdin: a Windows command line stops at 32k characters.
   const boot = 'Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine())))';
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', boot], { windowsHide: true });
@@ -833,6 +835,7 @@ function ensurePs(): ChildProcessWithoutNullStreams {
     while ((nl = psBuf.indexOf('\n')) >= 0) {
       const line = psBuf.slice(0, nl).trim();
       psBuf = psBuf.slice(nl + 1);
+      psWarm = true;
       if (!psPending) continue;
       if (line.startsWith('__OK__:')) {
         const cur = psPending; psPending = null; clearTimeout(cur.timer);
@@ -868,7 +871,7 @@ export const runPs = (script: string, timeout = 8000, signal?: AbortSignal): Pro
           if (psPending !== mine) return;
           psPending = null; clearTimeout(timer); killPs(); ensurePs(); rej(new Error(why)); // the new one starts with Heal()
         };
-        const timer = setTimeout(() => end('ps-timeout'), timeout);
+        const timer = setTimeout(() => end('ps-timeout'), psWarm ? timeout : Math.max(timeout, 45_000)); // the first answer waits for its start, and beside a game that took 20 seconds
         // Stop, while it waits for a quiet moment to press something: it must not press any more.
         const cut = () => end('ps-cut');
         signal?.addEventListener('abort', cut, { once: true });

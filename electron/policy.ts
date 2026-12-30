@@ -897,6 +897,8 @@ export const appJob = (text: string) =>
 
 /** A question whose answer is worked out, not read. */
 export const COUNTS = /\b(?:how (?:much|many)|totals?|sum|add (?:up|the|all|my)|average|spent|overdue|count|earn(?:ed|ings?)?|income|revenue|turnover|profit|loss|expenses?|sales?|owe[ds]?|kitn[aie]|kul|jod(?:o|kar)?|hisaab|kharcha?|kamai|kamaya|bikri|bika|wie ?viele?|summe|gesamt|umsatz)\b|कुल|कितन|जोड़|खर्च|बिक्री/i;
+/** The world as it is today. What the AI remembers of it is old: it named a version of Node.js from two years ago, and sounded sure. */
+export const FRESH = /\b(?:newest|latest|most recent|current(?:ly)?|right now|these days|as of (?:now|today)|today'?s|this (?:week|month|year)|price of|exchange rate|stock price|who won|still alive)\b/i;
 /** ... of something that is theirs, so the AI cannot know it. "How many people live in India" it can. */
 export const THEIRS = /\b(?:my|mine|i|mer[aie]|hamar[aie]|files?|csv|excel|sheet|folder|invoices?|sales?|kharcha?|bikri|meine?r?)\b|मेर|फ़?ाइल|बिक्री|खर्च/i;
 const REMINDS = /\bremind (?:me|us)\b|\b(?:don['’]?t|do not) (?:let me )?forget\b|\breminder\b|\byaad (?:dila|kara)\w*/i;
@@ -968,7 +970,9 @@ export function toAgent(steps: Step[], userText: string): Step[] {
   // "Summarise trip.txt" is not done when trip.txt is found.
   const finds = steps.length === 1 && steps[0].tool === 'file.search' && /\b(summari[sz]e|summary|read|explain|translate|what(?:'?s| is| does| do)?\b.{0,60}\b(?:in|inside|say|about)|according to|tell me (?:what|about|when|who))\b/i.test(userText);
   if (finds && !onlyFinds) return [...steps, { tool: 'file.read', args: { ref: '$prev', question: userText.slice(0, 300) } }];
-  return blind || onlyOpens || onlyFinds || inHead || onlyShows || files ? [{ tool: 'agent.do', args: { goal: userText.slice(0, 4000) } }] : steps;
+  // "shop.js crashes, fix it": a file of theirs, not something he built. code.change only knows his own projects.
+  const theirCode = has(/^code\.change$/) && (has(/^file\./) || /[\w-]+\.(?:[cm]?[jt]sx?|py|java|cs|cpp|c|h|go|rs|php|rb|ps1|sh|sql|css)\b/i.test(userText));
+  return theirCode || blind || onlyOpens || onlyFinds || inHead || onlyShows || files ? [{ tool: 'agent.do', args: { goal: userText.slice(0, 4000) } }] : steps;
 }
 
 /** Lookups with a limited view. When one finds nothing, the agent can still look on the whole PC or in a real browser. */
