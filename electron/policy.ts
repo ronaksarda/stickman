@@ -937,6 +937,7 @@ export function reminder(text: string, now = new Date()): Step | null {
  * so the plan becomes one agent task that looks after every step:
  * commands and app work mixed with other steps, and changes to existing code.
  */
+const ANSWERS = /\b(?:reply|respond|answer|write (?:him|her|them)? ?back|get back to)\b/i;
 export function toAgent(steps: Step[], userText: string): Step[] {
   // "Remind me to take the medicine" is a line at that time, not a job for him: the AI must not make a command of it.
   if (REMINDS.test(userText) && !/\b(?:and|then) (?:also )?(?:open|play|start|launch|show|run|check|search)\b/i.test(userText)) steps = steps.map((s) => (s.tool === 'schedule.add' ? { ...s, args: { ...s.args, step: null } } : s));
@@ -948,6 +949,12 @@ export function toAgent(steps: Step[], userText: string): Step[] {
     return [{ ...later, args: { ...later.args, step: { tool: 'agent.do', args: { goal: `It is time for this now, do it once: ${userText.slice(0, 3900)}` } } } }];
   }
   const has = (re: RegExp) => steps.some((s) => re.test(s.tool));
+  // An answer belongs in the thread: Reply knows the address. A new mail had none, and could never be sent.
+  const mail = steps.find((s) => s.tool === 'mail.draft');
+  if (mail && ANSWERS.test(userText)) {
+    const send = /\bsend\b/i.test(userText) && !/\bdraft|\b(?:don'?t|do not|without) send/i.test(userText);
+    return [{ tool: 'agent.do', args: { goal: `Answer the mail${mail.args.to ? ` from ${String(mail.args.to)}` : ''} in its own thread. It is most likely the page they have open in their browser, else find it in the inbox. Open that mail, click Reply under it and type this text:\n${String(mail.args.body)}\n${send ? 'Then click Send.' : 'Leave it there for them to read. Do not send it.'}`.slice(0, 4000) } }];
+  }
   if (isHowTo(userText) && has(CHANGES)) return [{ tool: 'screen.look', args: { question: userText.slice(0, 300) } }];
   // "A folder with a shopping list in it" is not a program.
   const files = has(/^code\.write$/) && /\b(folder|list|notes?|file|pdf|chart|picture)\b/i.test(userText) && !/\b(game|app|web ?sites?|web ?pages?|site|page|tool|script|program|calculator|bot|code|python|html|javascript|extension|widget|dashboard|quiz|simulat\w*|tracker|timer|clock|play)\b/i.test(userText);

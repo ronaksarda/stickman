@@ -1,7 +1,6 @@
 // "What leaves this machine": the table on the privacy page and in setup.
 export const PRIVACY: [data: string, goesTo: string, when: string][] = [
   ['Your voice', 'ElevenLabs speech-to-text. Groq or Google Gemini instead, when you have no ElevenLabs key or it does not answer', 'While you speak a request, from just before your first word to the end, only while "Use voice" is on. A small model on this PC decides when that is. Never written to disk.'],
-  ['What the microphone hears while he waits for "hey stick"', 'Nowhere: Windows checks it on this PC', 'Only if you turned that on. When it thinks it heard the two words, that one sentence goes to the same service as your voice. Not kept.'],
   ['Your request text, date, taste profile, last turns', 'Gemma on local Ollama', 'Every request in the default local mode. Stays on this machine.'],
   ['File names, folders, dates, snippets, extracted file text', 'Gemma on local Ollama', 'When a plan or an answer needs them, in local mode. Stays on this machine.'],
   ['Your request text, date, taste profile, last turns', 'Gemma via the Gemini API', 'Every request, only if you chose the cloud brain.'],

@@ -17,13 +17,11 @@ export const BEFORE_MS = 800; // sound kept from before the first word, so its s
 
 const REAL_MS = 96; // three looks in a row: a click or a cough is shorter
 
-/** wait: how long he waits for a first word. main changes it when the request was already in the breath after "hey stick". */
-export function ear(startMs: number, wait = FIRST_MS) {
+export function ear(startMs: number) {
   let since = 0; // when this piece of speech began, 0 = no speech now
   let last = startMs;
   let talked = 0; // ms of speech so far
   return {
-    wait,
     spoke: false,
     /** The hotkey is held down: silence does not end it. */
     hold: false,
@@ -35,7 +33,7 @@ export function ear(startMs: number, wait = FIRST_MS) {
         if (now - since >= REAL_MS - FRAME / 16) this.spoke = true;
         if (this.spoke) (last = now), (talked += FRAME / (RATE / 1000));
       } else since = 0;
-      return (!this.hold && now - last > (this.spoke ? Math.min(LONG_END_MS, END_MS + Math.max(0, talked - 1500) / 2) : this.wait)) || now - startMs > MAX_MS;
+      return (!this.hold && now - last > (this.spoke ? Math.min(LONG_END_MS, END_MS + Math.max(0, talked - 1500) / 2) : FIRST_MS)) || now - startMs > MAX_MS;
     },
   };
 }

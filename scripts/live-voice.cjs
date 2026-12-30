@@ -37,19 +37,6 @@ if (process.versions.electron) {
     log({ whole: (o.body.get('file').size - 44) / 32_000 });
     return Response.json({ text: how.whole ?? how.text });
   };
-  // His other helpers start the same way. The first line they get tells which one it is: those go on to the real PowerShell.
-  const LISTENER = `process.stdin.once('data', (d) => {
-    if (Buffer.from(String(d).split('\\n')[0], 'base64').includes('class Wake')) return console.log('ready'), setTimeout(() => console.log('heard 0.90 ' + Buffer.alloc(64000).toString('base64')), 7000);
-    const p = require('child_process').spawn('powershell.exe', process.argv.slice(1), { windowsHide: true });
-    p.stdin.write(d), process.stdin.pipe(p.stdin), p.stdout.pipe(process.stdout), p.stderr.pipe(process.stderr), p.on('exit', (c) => process.exit(c ?? 1));
-  })`;
-  // ----- "hey stick": the listener of Windows is replaced by a program that says it heard it -----
-  if (how.wake) {
-    const cp = require('node:child_process');
-    const real = cp.spawn;
-    cp.spawn = (cmd, args, opts) =>
-      cmd === 'powershell.exe' && String(args?.at(-1)).startsWith('Invoke-Expression') ? real('node', ['-e', LISTENER, '--', ...args], opts) : real(cmd, args, opts);
-  }
   app.on('web-contents-created', (_e, wc) => {
     const send = wc.send.bind(wc);
     let cmdChannel = '';
@@ -63,7 +50,6 @@ if (process.versions.electron) {
     wc.once('did-finish-load', () => {
         if (!wc.getURL().endsWith('index.html')) return;
         setTimeout(() => app.exit(0), how.ms ?? 17_000);
-        if (how.wake) return;
         const click = () => ipcMain.emit('cmd', { sender: wc }, { c: 'mic' });
         setTimeout(() => (log({ click: 1 }), click()), 5000);
         if (how.clickAgain) setTimeout(click, 5000 + how.clickAgain);
@@ -103,9 +89,6 @@ if (process.versions.electron) {
     { name: 'nobody says anything', mic: quiet, text, check: (l) => [['no sound left the PC', !l.some((x) => x.line || x.whole)], ['he stops by himself', l.some((x) => x.off)]] },
     { name: 'a second click ends it', mic: speech, text: 'Set a timer', clickAgain: 2100, check: (l) => [['stopped early, with the words so far', l.find((x) => x.sent)?.sent < 2.6], ['understood', l.some((x) => x.you === 'Set a timer')]] },
     { name: 'two quick clicks, then a third', mic: speech, text, clickAgain: 30, third: 1500, ms: 19_000, check: (l) => [['he is not stuck: the third click listens again', l.some((x) => x.you === text)]] },
-    { name: '"hey stick, set a timer" and nothing after it', mic: quiet, wake: true, text: '', whole: 'Hey stick, set a timer for 10 minutes', ms: 20_000, check: (l) => [['done without a click', l.some((x) => x.you === 'set a timer for 10 minutes')]] },
-    { name: '"hey stick, open" and the rest after a pause', mic: speech, wake: true, text, whole: 'Hey stick, listen', ms: 24_000, check: (l) => [['both halves together', l.some((x) => x.you === `listen ${text}`)], ['one microphone, not two', l.filter((x) => x.sent).length === 1 && l.find((x) => x.sent).sent < 7]] },
-    { name: 'the TV says something like his name', mic: speech, wake: true, text, whole: 'So the stick is new', ms: 20_000, check: (l) => [['nothing shows, nothing is sent on', !l.some((x) => x.line || x.you || x.t2 === 'Listening...')]] },
     { name: 'the key held down, with a long pause to think', mic: slow, text, hold: 6800, check: (l) => [['the pause did not end it, both halves arrived', l.find((x) => x.sent)?.sent > 4.5], ['the answer starts when the key goes up, not 1.4 s later', l.find((x) => x.sent)?.ms0 - l.find((x) => x.up)?.ms0 < 700], ['understood', l.some((x) => x.you === text)]] },
     { name: 'a long story with pauses, longer than half a minute', mic: story, text, ms: 58_000, check: (l) => [['all of it arrived, in one piece', l.filter((x) => x.sent).length === 1 && l.find((x) => x.sent).sent > 33], ['understood', l.some((x) => x.you === text)]] },
   ];
@@ -117,7 +100,7 @@ if (process.versions.electron) {
       if (only.length && !only.includes(i + 1)) return;
       const data = join(tmp, `data${i}`);
       fs.mkdirSync(join(data, 'files'), { recursive: true });
-      fs.writeFileSync(join(data, 'settings.json'), JSON.stringify({ muted: true, voice: true, onboarded: true, wakeWord: !!c.wake, devicesPanel: false, roots: [join(data, 'files')], brain: 'ollama' }));
+      fs.writeFileSync(join(data, 'settings.json'), JSON.stringify({ muted: true, voice: true, onboarded: true, devicesPanel: false, roots: [join(data, 'files')], brain: 'ollama' }));
       const { check, ...rest } = c;
       const log = join(data, 'log.jsonl');
       fs.writeFileSync(log, '');

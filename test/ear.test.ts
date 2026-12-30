@@ -8,8 +8,8 @@ import { ear, FIRST_MS, FRAME, loadVoiceModel, MAX_MS, RATE } from '../src/ear';
 const STEP = FRAME / (RATE / 1000); // 32 ms
 
 /** talks = seconds in which the model is sure. Returns the second he stops listening. */
-function stopsAt(talks: [from: number, to: number][], opts: { wait?: number; sure?: number } = {}) {
-  const e = ear(0, opts.wait);
+function stopsAt(talks: [from: number, to: number][], opts: { sure?: number } = {}) {
+  const e = ear(0);
   for (let ms = STEP; ; ms += STEP) if (e.done(talks.some(([a, b]) => ms >= a * 1000 && ms < b * 1000) ? (opts.sure ?? 0.9) : 0.02, ms)) return { at: ms / 1000, spoke: e.spoke };
 }
 
@@ -42,9 +42,8 @@ describe('he lets you finish', () => {
     expect(stopsAt([[0, 50]]).at).toBeGreaterThan(50);
     expect(stopsAt([[0.2, 1.5]]).at).toBeLessThan(3.1); // a short order is answered as quickly as ever
   });
-  it('never longer than the limit, and shorter when the request was already said', () => {
+  it('never longer than the limit', () => {
     expect(stopsAt([[0, 99]]).at * 1000).toBeLessThan(MAX_MS + 100);
-    expect(stopsAt([], { wait: 900 }).at).toBeLessThan(1);
     expect(stopsAt([]).at * 1000).toBeGreaterThan(FIRST_MS - 1);
   });
 });

@@ -527,7 +527,8 @@ export const handsTools: Record<string, Tool<any>> = {
       wokenUp = [];
       rt.working(true);
       try {
-        const his = hands(ctx.signal, goal, ctx.userText);
+        // "Reply to him" is about the mail they have open, also when they do not say Gmail.
+        const his = hands(ctx.signal, goal, /\b(?:e-?mails?|mails?|inbox|reply)\b/i.test(ctx.userText) ? `${ctx.userText} (in my Gmail tab)` : ctx.userText);
         if (a.open) await his.open(a.open, true);
         const run = () => runAgent(goal, {
           hands: his,

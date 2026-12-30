@@ -5,7 +5,7 @@
 
 import type { CouchApi, CouchEvent, GuyState, Prop } from '../electron/preload';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
-import { BEFORE_MS, ear, FIRST_MS, FRAME, loadVoiceModel, RATE, type VoiceModel } from './ear';
+import { BEFORE_MS, ear, FRAME, loadVoiceModel, RATE, type VoiceModel } from './ear';
 import { draw, nod, onHim, step } from './stick';
 
 const api = (window as unknown as { couch: CouchApi }).couch;
@@ -33,15 +33,9 @@ let last = performance.now();
 let wake = 0;
 let frame = 0;
 let audioLevel: (() => number) | null = null; // declared before first loop() call (TDZ)
-// With nothing to do he shrinks to a small figure in the corner. Your mouse near him, your voice or his own line make him big again.
-const REST = 0.45;
-const FEET = { x: 120, y: 206 };
-let size = 1;
-let awakeAt = last;
-let near = false;
 const bubble = $<HTMLDivElement>('bubble');
-/** Is this point of the window on him, as big as he is now? */
-const touches = (x: number, y: number) => onHim(FEET.x + (x - FEET.x) / size, FEET.y + (y - FEET.y) / size, state);
+/** Is this point of the window on him? */
+const touches = (x: number, y: number) => onHim(x, y, state);
 // Draw one picture, then plan the next one. That is all an animation is: many pictures, one after the other.
 function loop() {
   clearTimeout(wake);
@@ -51,26 +45,19 @@ function loop() {
   last = now;
   if (audioLevel) mouth = audioLevel();
   const t = now / 1000;
-  const resting = (state === 'idle' || state === 'asleep') && bubble.hidden && !near && !talkOpen && !peeking && !point;
-  if (!resting) awakeAt = now;
-  const to = now - awakeAt > 4000 ? REST : 1;
-  size = reducedMotion || Math.abs(to - size) < 0.01 ? to : size + (to - size) * Math.min(1, dt * 9);
-  const tiny = size === REST; // then he stands still, too: nothing moves in the corner of your eye
-  const look = { state, ...motion, mouth, point: prop === 'blind' ? null : point, prop, still: reducedMotion || tiny };
-  const moving = step(look, t, dt) || size !== to;
+  const look = { state, ...motion, mouth, point: prop === 'blind' ? null : point, prop, still: reducedMotion };
+  const moving = step(look, t, dt);
   const dpr = window.devicePixelRatio || 1;
   const w = Math.round(canvas.clientWidth * dpr);
   const h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) (canvas.width = w), (canvas.height = h);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  ctx.setTransform(dpr * size, 0, 0, dpr * size, FEET.x * (1 - size) * dpr, FEET.y * (1 - size) * dpr);
-  canvas.style.opacity = String(0.6 + 0.4 * ((size - REST) / (1 - REST)));
   draw(ctx, look, t);
   if (!reducedMotion && (moving || mouth > 0.05 || FAST.includes(state))) frame = requestAnimationFrame(loop);
-  else wake = window.setTimeout(loop, tiny ? 500 : state === 'asleep' ? 333 : 125);
+  else wake = window.setTimeout(loop, state === 'asleep' ? 333 : 125);
+  reshape();
 }
-loop();
 
 // ---------- bubble + playback ----------
 
@@ -320,7 +307,6 @@ type Rec = { id: number; ear: ReturnType<typeof ear>; stop(): void };
 let rec: Rec | null = null;
 let wanted = 0; // the recording main asked for last; 0 = none
 let holding = false; // the hotkey is held down
-let patience: number | undefined; // for the first word; main may change it while the microphone is still opening
 
 /** Sound as whole numbers of 16 bits, the form the speech service wants. */
 function pcm(frames: Float32Array[]): Uint8Array {
@@ -340,10 +326,9 @@ const micContext = () =>
     return c;
   })().catch((e) => ((micCtx = null), Promise.reject(e))));
 
-async function startListening(id: number, wait?: number, hold = false) {
-  patience = wait;
+async function startListening(id: number, hold = false) {
   holding = hold;
-  if (rec?.id === id) return void ((rec.ear.wait = wait ?? FIRST_MS), (rec.ear.hold = hold));
+  if (rec?.id === id) return void (rec.ear.hold = hold);
   if (wanted === id) return; // the microphone is opening already
   rec?.stop();
   wanted = id;
@@ -369,7 +354,7 @@ async function startListening(id: number, wait?: number, hold = false) {
     return;
   }
   if (wanted !== id) return close(), api.send({ c: 'heard', id, some: false }); // "stop" arrived while the microphone was still opening
-  const heard = ear(0, patience);
+  const heard = ear(0);
   heard.hold = holding;
   const all: Float32Array[] = []; // waiting for the model
   let held: Float32Array[] = []; // waiting to be sent
@@ -428,6 +413,7 @@ function stopListening() {
 
 const talkBtn = $<HTMLButtonElement>('collapse');
 talkBtn.addEventListener('click', () => api.send({ c: 'toggleTalk' }));
+$('mic').addEventListener('click', () => api.send({ c: 'mic' }));
 $('halt').addEventListener('click', () => api.send({ c: 'stop' }));
 $('more').addEventListener('click', () => api.send({ c: 'menu' }));
 
@@ -441,11 +427,24 @@ function report(over: boolean) {
   api.send({ c: 'hit', over });
 }
 
+// Standing still, his window is cut to the parts you can see: him, his buttons, his balloon. Windows itself gives him the click then,
+// also when the PC is busy or you tap with a finger. Walking or pointing he needs the whole window, and mouseAt says when the mouse is on him.
+let cut = '';
+function reshape() {
+  const whole = point !== null || AWAY.includes(state);
+  const parts = whole ? [] : ['.tools', '#bubble'].map((q) => document.querySelector(q)!.getBoundingClientRect()).filter((r) => r.width);
+  const rects = parts.map((r) => ({ x: Math.floor(r.x) - 8, y: Math.floor(r.y) - 8, width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 16 }));
+  if (!whole) rects.push({ x: 78, y: 88, width: 84, height: 122 }); // him, with a hat and moving arms
+  const now = JSON.stringify(rects);
+  if (now === cut) return;
+  cut = now;
+  hit = !whole || dragging;
+  api.send({ c: 'shape', rects, over: hit });
+}
+loop();
+
 function mouseAt(x: number, y: number) {
-  if (dragging) return;
-  near = near ? y > 90 : y > 206 - 125 * size && Math.abs(x - FEET.x) < 40; // only when you go for him, not when you pass by
-  document.body.classList.toggle('near', near); // his buttons only show then
-  if (near && size === REST) loop();
+  if (dragging || cut !== '[]') return;
   const el = x < 0 ? null : document.elementFromPoint(x, y);
   report(!!el?.closest('.hit') || (el === canvas && touches(x, y)));
 }
@@ -490,7 +489,7 @@ api.on((ev: CouchEvent) => {
   switch (ev.t) {
     case 'state':
       state = ev.state;
-      if (size === REST) loop();
+      document.body.classList.toggle('hears', state === 'listening');
       document.body.classList.toggle('away', AWAY.includes(state));
       document.body.classList.toggle('busy', !['idle', 'asleep', 'sulking'].includes(state));
       return;
@@ -521,7 +520,7 @@ api.on((ev: CouchEvent) => {
     case 'stopAudio':
       return stopAudio();
     case 'listen':
-      if (ev.on) void startListening(ev.id, ev.wait, ev.hold);
+      if (ev.on) void startListening(ev.id, ev.hold);
       else stopListening();
       return;
     case 'words':

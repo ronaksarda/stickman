@@ -109,7 +109,7 @@ if (process.versions.electron) {
     const text = f.endsWith('.js') ? fs.readFileSync(join(assets, f), 'utf8') : '';
     if (text.includes('speechSynthesis')) fs.writeFileSync(join(assets, f), `speechSynthesis.speak=(u)=>{setTimeout(()=>u.onend&&u.onend(new Event('end')),300)};${text}`);
   }
-  fs.writeFileSync(join(data, 'settings.json'), JSON.stringify({ voice: true, muted: false, onboarded: true, curious: false, devicesPanel: false, watch: false, wakeWord: false, fullControl: c.full ?? true, sendFileNames: true, sendFileContents: true, brain: 'gemini', roots: ['Desktop', 'Documents', 'Downloads', 'Pictures'].map((d) => join(home, d)) }));
+  fs.writeFileSync(join(data, 'settings.json'), JSON.stringify({ voice: true, muted: false, onboarded: true, curious: false, devicesPanel: false, watch: false, fullControl: c.full ?? true, sendFileNames: true, sendFileContents: true, brain: 'gemini', roots: ['Desktop', 'Documents', 'Downloads', 'Pictures'].map((d) => join(home, d)) }));
   const keys = Object.fromEntries(fs.readFileSync(join(process.env.APPDATA, 'couch', '.env'), 'utf8').split(/\r?\n/).map((l) => /^((?:GEMINI|GROQ|OPENROUTER|SERPAPI|ELEVENLABS)_\w+)=(.+)$/.exec(l)).filter((m) => m && (process.env.ELEVEN === '1' || !m[1].startsWith('ELEVENLABS'))).map((m) => [m[1], m[2].trim().replace(/^["']|["']$/g, '')]));
   const pass = Object.fromEntries(['SystemRoot', 'SystemDrive', 'PATH', 'PATHEXT', 'ComSpec', 'TEMP', 'TMP', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'PSModulePath'].map((k) => [k, process.env[k]]));
   try {

@@ -12,7 +12,6 @@ const Schema = z.object({
   voice: z.boolean().default(true),
   muted: z.boolean().default(false), // he still listens and works, only without sound
   pauseListening: z.boolean().default(false),
-  wakeWord: z.boolean().default(false), // listens for "hey stick" on this PC, all the time: only when the user turns it on
   speaks: z.enum(['auto', 'en', 'hi']).default('auto'), // your language, a hint for the speech service
   curious: z.boolean().default(false), // he may ask you something about yourself, once a day at most. Off: nobody wants to be spoken to unasked
   roam: z.boolean().default(false), // he walks to what he shows you. Off: he stays in his corner and never stands on your work

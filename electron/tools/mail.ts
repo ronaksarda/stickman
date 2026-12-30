@@ -1,9 +1,13 @@
 // mail.draft: the finished mail opens in the user's own mail page with everything filled in. One page load instead of a dozen
 // clicks, so there is nothing to misclick. The user reads it and presses Send.
 import { shell } from 'electron';
-import { mailOf } from '../people';
+import { mailOf, people } from '../people';
 import { handsTools } from './hands';
 import type { Tool } from './rt';
+
+/** The AI likes to complete "Adam" to an address that looks right. True = the user said it, also as "adam at gmail dot com", or it is in their list. */
+export const saidAddress = (mail: string, said: string) =>
+  people().some((p) => p.mail?.toLowerCase() === mail.toLowerCase()) || said.toLowerCase().replace(/ at /g, '@').replace(/ dot /g, '.').replace(/\s/g, '').includes(mail.toLowerCase());
 
 export function draftUrl(a: { to?: string; subject: string; body: string }, outlook: boolean): string {
   const u = new URL(outlook ? 'https://outlook.live.com/mail/0/deeplink/compose' : 'https://mail.google.com/mail/?view=cm&fs=1');
@@ -40,7 +44,8 @@ export const mailTools: Record<string, Tool<any>> = {
   },
   'mail.draft': {
     async run(a: { to?: string; subject: string; body: string }, ctx) {
-      const to = a.to ? mailOf(a.to) : null;
+      const found = a.to ? mailOf(a.to) : null;
+      const to = found && saidAddress(found, `${ctx.userText} ${ctx.earlier ?? ''}`) ? found : null;
       await shell.openExternal(draftUrl({ to: to ?? undefined, subject: a.subject, body: a.body }, /\boutlook\b/i.test(ctx.userText)));
       return { say: to ? 'Your mail is ready. Check it and press Send.' : `Your mail is ready. ${a.to ? `I don't have an address for ${a.to}, so fill` : 'Fill'} in who it goes to, then press Send.` };
     },

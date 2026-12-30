@@ -49,9 +49,9 @@ export type CouchEvent =
   /** A piece of a line that is still being said: 16 bits, 24000 a second. null: that was all of it. */
   | { t: 'piece'; id: number; pcm: Uint8Array | null }
   | { t: 'stopAudio' }
-  /** wait: how many ms he waits for a first word, if not the usual time. The same id again only changes that. */
+  /** The same id again only changes hold. */
   /** hold: the hotkey is held down. He listens until it is let go, however long you are silent. */
-  | { t: 'listen'; on: true; id: number; wait?: number; hold?: boolean }
+  | { t: 'listen'; on: true; id: number; hold?: boolean }
   | { t: 'listen'; on: false }
   /** In his balloon at once, never spoken: what he understood so far, or a small question of his. ms = how long it stays. */
   | { t: 'words'; text: string; ms?: number }
@@ -89,6 +89,7 @@ export type CouchEvent =
 export type CouchCommand =
   | { c: 'ready'; osReducedMotion: boolean }
   | { c: 'hit'; over: boolean }
+  | { c: 'shape'; rects: { x: number; y: number; width: number; height: number }[]; over: boolean }
   | { c: 'drag'; phase: 'start' | 'move' | 'end'; x: number; y: number }
   | { c: 'text'; text: string }
   /** The microphone delivers sound. */

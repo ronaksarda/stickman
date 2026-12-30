@@ -71,14 +71,15 @@ export function lanes(chosen: string, o: { long?: Long; images?: boolean; tokens
   const add = (via: Via, model: string, eyes = false) => KEYS[via]() && !out.some((l) => l.id === `${via}/${model}`) && out.push({ id: `${via}/${model}`, via, model, eyes });
   // Someone who picked a Gemma gets that Gemma, not another Google model.
   const google = !chosen.startsWith('gemini-') ? [chosen] : long === 'edit' ? EDITORS : long ? [env('GEMINI_CODE_MODEL') || CODERS[0], ...CODERS, chosen] : [chosen, ...QUICK];
-  for (const m of google) if (m) add('gemini', m, true);
+  // The free Gemmas were overloaded two times out of three (December 2026): no help when a quick one is slow, only when nothing else is left.
+  for (const m of google) if (m && !(o.other && m !== chosen && m.startsWith('gemma-'))) add('gemini', m, true);
   add('own', env('BRAIN_MODEL'));
   if (!long) add('groq', env('GROQ_MODEL') || 'openai/gpt-oss-120b'); // its minute is too small for a whole program
   add('openrouter', long ? 'z-ai/glm-5.3:free' : 'google/gemma-4-26b-a4b-it:free', !long);
   const can = out.filter((l) => l.eyes || !images);
   const day = (l: Lane) => sent.filter((s) => s.budget === budget(l) && now - s.at < 86_400_000).length / CAPS[l.via].rpd;
   // Within one provider the order above is the order of quality, so only its first free model counts for the sharing.
-  const rank = new Map(can.map((l, i) => [l.id, [o.other ? (busy.get(l.id) ?? 0) : 0, waitFor(l, tokens, now), Math.max(0, (shy.get(l.id) ?? 0) - now), can.findIndex((x) => x.via === l.via) === i ? 0 : 1, day(l), i]]));
+  const rank = new Map(can.map((l, i) => [l.id, [o.other ? (busy.get(l.id) ?? 0) : 0, waitFor(l, tokens, now), Math.max(0, (shy.get(l.id) ?? 0) - now), ...(can.findIndex((x) => x.via === l.via) === i ? [0, day(l)] : [1, 0]), i]])); // the others keep their order: sorted by use, the quick ones came after the slow ones nobody uses
   return can.sort((a, b) => {
     const [x, y] = [rank.get(a.id)!, rank.get(b.id)!];
     for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
