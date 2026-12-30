@@ -307,7 +307,8 @@ const dayFull = () => Date.now() - googleDay < 3_600_000;
 /** Google counts a new day from midnight in California. As a clock time here. */
 export function backAt(now = new Date()): string {
   const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
-  return new Date(now.getTime() + (1440 - h * 60 - m) * 60_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const back = new Date(now.getTime() + (1440 - h * 60 - m) * 60_000);
+  return back.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (back.getDate() === now.getDate() ? '' : ' tomorrow');
 }
 
 /** Ask whoever has room. One that fails, hangs or is full hands over to the next. */

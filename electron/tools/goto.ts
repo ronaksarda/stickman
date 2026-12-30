@@ -123,13 +123,27 @@ async function showing(url: string): Promise<number | null> {
   return null;
 }
 
+const called = new Map<string, string>(); // what the tabs of the pages he opened are called: Windows does not tell the address of a tab behind another one
+async function learnTitle(url: string) {
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 700));
+    const hwnd = await showing(url);
+    const title = hwnd && (await tabs([hwnd]).catch(() => [])).find((t) => t.on)?.title.replace(EXTRA, '').trim();
+    if (!title || URL.canParse(title)) continue; // still loading: the tab shows its address
+    if (called.size > 50) called.clear();
+    return void called.set(url, title);
+  }
+}
+
 /** A website or a page: the tab that is open already, else one normal new tab. title = what its tab would be called. */
 export async function goToPage(url: string, title = '', userText = ''): Promise<string | null> {
+  title ||= called.get(url) ?? '';
   const site = siteOf(url);
   const tab = ONE_MORE.test(userText) ? null : site ? await findTab(site) : title ? await findTab({ url, tabs: [title] }, true) : null;
   const at = tab?.hwnd ?? (ONE_MORE.test(userText) ? null : await showing(url));
+  if (!at) await newTabIn(url);
+  if (!tab) void learnTitle(url);
   if (at) return show(at);
-  await newTabIn(url);
   return null;
 }
 

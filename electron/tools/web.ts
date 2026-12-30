@@ -264,7 +264,7 @@ export const webTools: Record<string, Tool<any>> = {
       });
       if (!r?.facts) {
         // No search key, or its limit is used up: the user's own browser still works.
-        const open = await goToPage(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`);
+        const open = await goToPage(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`, `${a.query} - Google Search`);
         return { say: open ?? 'Opened the search in your browser.' };
       }
       const items = ids(r.hits.slice(0, 3).map((h) => ({ kind: 'link' as const, title: h.title, detail: new URL(h.link).hostname, snippet: h.snippet, data: { url: h.link } })));
