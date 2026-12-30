@@ -42,5 +42,5 @@ it('a file name is never a command, whatever quotes stand in it', async () => {
   rt.settings = () => ({ sendFileNames: true, sendFileContents: true, roots: [home] }) as never;
   const out = await folderFor('add up the files in trip');
   expect(out).not.toContain('PWNED');
-  if (out!.includes('Looked into')) expect(out).toContain('Holm'); // PowerShell refuses to work as administrator
+  expect(out).toMatch(/Holm|refused: running as administrator/); // on GitHub everybody is administrator
 });
