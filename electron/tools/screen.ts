@@ -227,7 +227,7 @@ async function guide(question: string, goal: string, shot: Shot, text: string, a
       // Their click led to a bank or a private window: from here on they are alone, and no picture goes out.
       const mouse = screen.dipToScreenPoint(screen.getCursorScreenPoint());
       if (front(await stack())?.hidden || shot.boxes.some((b) => b.height > 200 && inside(b, mouse))) return end("That page is private, so I don't look. You go on.");
-      const next = await answerImage(question, shot.jpeg.toString('base64'), signal, `${goal}\nThey did all of these steps, so name only the one after them. All done? Say so in a few warm words, like: There it is, saved. And no point then:\n${steps.join('\n')}${did === 'else' ? `\nYou told them: "${text}" But they clicked something else. Say lightly that it was not that one, and what to click now to get there.` : ''}`);
+      const next = await answerImage(question, shot.jpeg.toString('base64'), signal, `${goal}\nThey did all of these steps, so name only the one after them. Look at the picture first: a window that still asks them something is never the end, its button is the next step. Only when the picture itself shows that it worked, say so in a few warm words that fit, and no point then:\n${steps.join('\n')}${did === 'else' ? `\nYou told them: "${text}" But they clicked something else. Say lightly that it was not that one, and what to click now to get there.` : ''}`);
       rt.hush(); // still on the step before? That one is over
       if (!next.at) return end(next.text, next.text);
       ({ text, at } = next as { text: string; at: { x: number; y: number } });
