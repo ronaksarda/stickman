@@ -22,6 +22,7 @@ Stick has no server of his own. He talks straight from your PC to the services y
 | His reply text | Google Gemini, which speaks it, when Gemini is his brain. ElevenLabs when Gemini is not his brain or does not answer. After that he only writes | Every reply while voice is on. It can hold what you asked about, for example a line of a file or what a command printed. Names of files he found only if "speak file names" is on (off by default). |
 | The screen of the PC, his answers, and what you tap and type there | Your own phone, encrypted, straight from the PC | Only on a phone you connected, the picture only while **Screen** is open there. Nothing is black in it, banking pages and private windows too. When you talk, the speech service of the phone writes it down. |
 | Search keywords and the named site | SerpApi | Web find and media search. Never file names, paths or contents. |
+| Search words, when there is no SerpApi key | DuckDuckGo, or YouTube for music and videos | Web answers and music. He opens the pages in his own hidden browser, which knows no login of yours. |
 | The city you told him you live in | SerpApi | When you say "brief me", for the weather. Only if you told him, and only with that key. |
 | How his jobs and reminders ended (`brief.json`), names of new downloads | Nowhere | For "brief me", counted by plain code on the PC. The spoken line goes the way of every reply, without file names. Kept a week, "Forget me" deletes it. |
 | Page URLs | Browserbase | Checking and reading pages. No local files. |

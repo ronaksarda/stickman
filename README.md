@@ -1,136 +1,99 @@
 <div align="center">
 
-<img src="site/stick.png" alt="Someone asked how to save a budget as a PDF. A thin blue frame marks the Export button, and a small stickman in the corner says: just click the blue Export button" width="720" />
+<img src="site/stick.gif" alt="Someone throws the stickman across the screen and he says: Gravity one, stickman nil. Then he sorts 212 files into folders after one Yes, and marks the Export button on a page" width="640" />
 
-# Stickman
+# Stick
 
-**Stuck in an app? Ask out loud. He points at the button.**
+**A stickman who lives in the corner of your screen and does your computer stuff.**
 
-[Website](https://ronaksarda.github.io/stickman/) · [Download](https://github.com/ronaksarda/stickman/releases) · Free and open source
+Tell him what you want. He writes the code, finds the bug, makes the file and shows you the right button, while you do something else.
+
+[**Download for Windows**](https://github.com/ronaksarda/stickman/releases/latest) · [Website](https://ronaksarda.github.io/stickman/) · Free · Open source (MIT)
 
 </div>
 
-## What is it?
+Hold a key, talk, let go. He answers out loud, does the job behind your windows, and asks before he sends, deletes or buys anything. Then he goes back to being tiny in his corner. You can also throw him.
 
-A small stickman in the corner of your Windows desktop. Hold a key and ask. He looks at your screen, marks the button you need, and waits until you have clicked it. Then he marks the next one.
+## What you can ask him
 
-Or say "do it for me". Then he does it himself, behind your windows, so you can keep using your PC. The rest of the time he is tiny and quiet. He does not start a chat by himself.
+**Write and fix code**
 
-It is like OpenAI's Skydive, but free, open, and yours to change. You bring your own AI key, or you run the AI on your own PC. The app calls him **Stick**.
-
-It is a free beta made by one person. It works, and it also gets things wrong. Start with small things.
-
-## Who is it for?
-
-| You | You say | He |
-| --- | --- | --- |
-| Learn a new program | "How do I save this as a PDF? Show me." | marks each button, one after the other |
-| Help Mom and Dad with their PC | "What is this window? I'm scared." | says if it looks like a trick, and what to press |
-| Have a messy PC | "Sort my downloads." | shows the plan, waits for your Yes, can put it all back |
-| Study, or read a page full of numbers | "Explain this page to me." | goes through it, with a mark on what he talks about |
-
-He can be wrong about a window. When money is involved, ask a person too.
-
-## What he can do
-
-- Open apps, click, type and scroll for you
-- Write and send a message, for example on WhatsApp
-- Write an email and open it in Gmail, ready for you to send
-- Find a file by what is written in it
-- Sort a messy folder like Downloads into Pictures, Documents and so on, and put it all back if you don't like it
-- Look something up on the web and tell you the answer
-- Show you where a setting is
-- Make a small game or program, and change it later
-- Show you how: he marks the button, you click it, he goes on to the next one
-- Explain a page with numbered marks on the real things while he talks
-- Play music and videos, set timers, take notes, dim the screen
-- Do something every day at a set time, while he is running
-- Turn smart lights and plugs on and off at home ([how](docs/DEVICES.md))
-- Take orders from your phone, with the screen of the PC on it ([how](docs/PHONE.md))
-- Take orders from a Samsung watch ([how](docs/WATCH.md))
-- Say "brief me": what is on today, what finished or failed, and new downloads. He cannot read your calendar or mail
-- Answer small things at once, without AI and without internet: sums, units, Windows keys, capitals, jokes
-- Stay out of your way: a tiny figure in the corner, big only while you talk to him, gone in full screen
-- Remember what you corrected, and get to know you: one small question a day at most, if you turn it on
-
-Things you can try:
-
-> "Open Calculator and work out 12 times 34."
->
-> "Text Mom on WhatsApp that I'll be late."
->
-> "Where do I change my wallpaper? Show me."
->
-> "Sort my downloads." Then: "Undo the sort."
->
-> "Every weekday at 9, open Spotify."
-
-## What he can't do
-
-- Work on Mac or Linux
-- Type your passwords or login codes. You do that part.
-- Do anything that needs administrator rights
-- Work well in games, or in apps that draw their own buttons
-- Control windows that were opened as administrator
-- Do real tasks without an AI. For those he needs a key, or a PC that can run one. Opening apps, timers and small questions work without.
-
-## What is still missing
-
-- **He makes mistakes.** In our last test, 4 of 5 tasks worked the first time. We have not tested hundreds of tasks yet.
-- **He can be slow.** Simple things take a second or two. Working inside an app took about 16 seconds in our test. When the free AI is busy, it can take longer.
-- **Free AI keys run out.** They have a daily limit. You can add more than one key, and he shares the work between them.
-- **Windows shows a warning when you install him**, because he is not signed yet. With Smart App Control on, Windows blocks him completely.
-- **Updates take one click.** He looks once a day, and his menu gets a line when there is a new version.
-- **Not tested** with several screens or with a screen reader.
-- **"Hey stick"** wakes him up without a click, but he can miss it when you say it fast. It is off until you turn it on.
-
-## Try it
-
-You need Windows 10 or 11, and about 600 MB of space.
-
-1. Download `Stick-Setup.exe` from [Releases](https://github.com/ronaksarda/stickman/releases) and open it. [Windows warns you](#windows-warns-me).
-2. Give him an AI. The easiest way is a free [Gemini key](https://aistudio.google.com/apikey) from Google. He opens a window for it the first time, and shows you three things to try.
-3. Hold **Ctrl + Alt + Space** and talk. Or move the mouse to him and click the keyboard button to type.
-
-**Where do the keys go?** Right-click his icon near the clock, then **AI keys and setup...**. Every key has a link to get one. Paste it and press **Save keys**. They stay on your PC. Everyone uses their own keys.
-
-### What a free key costs
-
-Nothing. These were the free limits in December 2026. The companies change them.
-
-| Key | Free limit | About |
-| --- | --- | --- |
-| Gemini | About 500 requests a day for each of two quick models | A question is 1 request. A task inside an app is one for every step, often 5 to 20 |
-| Groq | About 100 requests a day | |
-| OpenRouter | 50 requests a day | |
-| ElevenLabs | 10,000 credits a month | About 330 short lines |
-| SerpApi | 250 searches a month | |
-| Browserbase | 1 browser hour | |
-
-When the free part is used up he says so, and goes on when it is back. A key costs money only if you turn on billing at that company.
-
-**Google's rules for the free Gemini key:** you must be 18, Google may use what you send to improve its products, and people there may read it. In the EU, the UK and Switzerland, Google asks apps to use its paid plan. [Read the terms](https://aistudio.google.com/docs/terms).
-
-**Want more?** These keys are optional:
-
-| Add a key from | And you get |
+| You say | He does |
 | --- | --- |
-| [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) | A second pair of ears, and a spare voice. You don't need it: the Gemini key already lets him hear you and talk to you |
-| [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/settings/keys) | A second AI for when the first one is full |
-| [SerpApi](https://serpapi.com/manage-api-key) | Searching the web and YouTube |
-| [Browserbase](https://www.browserbase.com/settings) | Reading web pages for you |
+| "Make me a snake game." | writes it, tries it out, repairs what breaks, opens it |
+| "shop.js crashes, find the bug and fix it." | reads the file, fixes it, runs it to check |
+| "Why did it crash?" | looks at the file again and explains it in plain words |
+| "Write a Python script that renames photos by date." | writes it and puts it in its own folder on your desktop |
 
-Do you want everything to stay on your PC? Use [Ollama](https://ollama.com/download) as the AI. It is slower, and it downloads about 3 GB.
+**Make and tidy files**
+
+| You say | He does |
+| --- | --- |
+| "Which city has the most orders in orders.csv?" | works it out with a command, not in his head |
+| "Make a bar chart of my expenses." | saves a picture with the real numbers |
+| "Make a PDF invoice for 3 hours at 1000 an hour." | saves the finished PDF |
+| "Rename my photos to trip 1, trip 2, trip 3." | done, after one Yes |
+| "Sort my downloads." | shows the plan, waits for your Yes. "Undo the sort" puts everything back |
+| "Find the invoice from Holm." | searches inside your files, not only their names |
+
+**Look at your screen**
+
+| You say | He does |
+| --- | --- |
+| "How do I save this as a PDF? Show me." | marks the button, waits for your click, marks the next one |
+| "Explain this page to me." | goes through it with numbered marks while he talks |
+| "Is this safe?" | looks at the window and tells you what he thinks. He can be wrong: ask a person too before you pay |
+
+**Look things up and remember**
+
+| You say | He does |
+| --- | --- |
+| "What is the newest version of Node.js?" | looks it up on the web instead of guessing |
+| "Read this page and tell me in two lines." | opens it in his own hidden browser |
+| "Play some lofi." | plays it from YouTube |
+| "Remind me tomorrow at 5 pm to call Mom." | reminds you, also after a restart |
+| "Every weekday at 9, open Spotify." | does it, as long as he is running |
+| "What is 18% of 2450?" | answers at once, without any AI |
+
+## How he behaves
+
+- **He asks once.** One Yes covers the plain steps of a job. Sending, deleting for good, paying, signing in and commands that use the internet ask every time.
+- **He stays out of your way.** Tiny when he has nothing to do, gone while a game or a film fills the screen, and he never starts a chat by himself.
+- **He keeps the old version.** Before a command changes a file that it names, he saves a copy. "Bring back the old one" gets it.
+- **He covers private things.** Password boxes, card numbers, private windows and the bank pages he knows are hidden before anything goes to the AI. He can miss some, for example in photos.
+- **He learns.** What worked last time, and what you corrected, he uses next time. It stays on your PC.
+
+## Start
+
+You need Windows 10 or 11 and about 600 MB of space.
+
+1. Download `Stick-Setup.exe` from [Releases](https://github.com/ronaksarda/stickman/releases/latest) and open it. [Windows warns you](#windows-warns-me).
+2. Paste a free [Gemini key](https://aistudio.google.com/apikey). It is his brain, ears and voice. He opens the window for it.
+3. Hold **Ctrl + Alt + Space** and talk. If another program uses these keys, he tells you which ones he took. Or move the mouse to him and click the keyboard button to type.
+
+First thing to say: **"Sort my downloads."** Second thing: throw him.
+
+**One key is enough.** It costs nothing and has a daily limit, about 500 requests for each of two quick models (December 2026). A question takes one or two, a longer job 5 to 20. When it is used up, he tells you when he is back. A free [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/settings/keys) key takes over when the first one is full.
+
+**Google's rules for the free key:** you must be 18, and Google may read what you send and use it to improve its products. In the EU, the UK and Switzerland, Google asks for its paid plan. [The terms](https://aistudio.google.com/docs/terms).
+
+## How well does he work?
+
+We gave him 15 small jobs like the ones above, as a new user with one free key. In the first round 10 worked. We fixed what broke, and then each of the 15 worked at least once. That is a small test on one PC, not a promise.
+
+- Short answers took 1 to 4 seconds, web answers 14 to 27, file jobs 6 to 33, new programs 33 to 72.
+- He makes mistakes. Check what matters.
+- He is weak in games and in programs that draw their own buttons, and he cannot touch windows that run as administrator.
+- Big code projects are not tested.
+- Windows only.
+
+**Also in there, but not proven yet:** sending messages in apps like WhatsApp, calendar events, mail drafts, your [phone](docs/PHONE.md) or [watch](docs/WATCH.md) as a remote, and [smart lights](docs/DEVICES.md). They pass our own tests, but we have not tried them enough with real accounts and real devices. Try them, and [tell us](https://github.com/ronaksarda/stickman/issues) what happens.
 
 ## Is it safe?
 
-He asks you first before he sends something, installs something, runs a command or puts a file in the bin. You answer by tapping **Yes**. For the plain commands of one job, one Yes is enough. Deleting for good, sending and anything on the internet still ask each time.
+He runs as you, never as administrator, and he never types your passwords. We have no server: your keys and files stay on your PC, and what you ask goes to the AI you picked. [What leaves your PC, line by line](docs/PRIVACY.md).
 
-You can turn that off with **Full control**. Then he just does it. Even then he still asks before he deletes something for good or spends money.
-
-**Please know this:** with Full control on, a bad website or message could trick him into doing something you don't want. We block the obvious tricks, not every trick. If you are not sure, leave it off. More in [SECURITY.md](SECURITY.md).
-
-**Your data:** we have no server and we get nothing. What you ask goes to the AI you picked. Free AI plans may use it to improve their AI. [The full list](docs/PRIVACY.md).
+**Full control** in his menu lets him work without asking. Even then he asks before he deletes for good or spends money. With it on, a cunning web page or message could trick him. If you are not sure, leave it off. More in [SECURITY.md](SECURITY.md).
 
 ## Windows warns me
 
@@ -161,7 +124,7 @@ What he made for you stays yours: look in the folders `Stick` and `Stick project
 
 ## Change him
 
-The code is yours to use, change and share. You need Windows and [Node.js](https://nodejs.org) 22 or newer.
+You need Windows and [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 git clone https://github.com/ronaksarda/stickman
@@ -170,7 +133,7 @@ npm ci
 npm start
 ```
 
-Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+A good first change: his lines are in [`electron/lines.ts`](electron/lines.ts), and his drawings in [`src/stick.ts`](src/stick.ts) and [`electron/props.ts`](electron/props.ts). Give him a joke or a hat. How to send it in: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

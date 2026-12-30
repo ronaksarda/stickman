@@ -6,7 +6,6 @@ import { BrowserWindow, shell } from 'electron';
 import { findTab, isAt } from './goto';
 import { pressKeys, SITES } from './local';
 import { addressOf, onTab, steer, toFrontOf } from './ui';
-import { withBrowser } from './web';
 import { youtube, SerpDown, type Video } from './serp';
 import { recordPlay } from '../memory';
 import { ids, ref, rt, ToolError, type Ctx, type Item, type Tool } from './rt';
@@ -20,23 +19,21 @@ async function search(query: string, ctx: Ctx): Promise<Video[]> {
     return await youtube(query, ctx.signal);
   } catch (e) {
     if (!(e instanceof SerpDown)) throw e;
-    // Fallback: load the YouTube results page in the cloud browser and read the video links.
-    return withBrowser(async (page) => {
-      await page.goto(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, { waitUntil: 'domcontentloaded', timeout: 20_000 });
-      await page.waitForSelector('a#video-title', { timeout: 10_000 }).catch(() => undefined);
-      const rows = await page.$$eval('ytd-video-renderer', (els) =>
-        els.slice(0, 10).map((el) => ({
-          title: el.querySelector('#video-title')?.textContent?.trim() ?? '',
-          link: (el.querySelector('a#video-title') as unknown as { href?: string } | null)?.href ?? '',
-          channel: el.querySelector('#channel-name a')?.textContent?.trim() ?? '',
-          length: el.querySelector('#time-status #text')?.textContent?.trim() ?? '',
-        })),
-      );
-      return rows
-        .map((r) => ({ ...r, videoId: new URL(r.link || 'https://x').searchParams.get('v') ?? '' }))
-        .filter((r) => /^[\w-]{11}$/.test(r.videoId));
-    }, ctx.signal);
+    // No key for the search, or its limit is reached: the results page of YouTube carries the same list as data.
+    const html = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(15_000)]) }).then((r) => r.text(), () => '');
+    return videosIn(html);
   }
+}
+
+/** The videos of a results page, in its order. Empty when YouTube shows something else (a consent page). */
+export function videosIn(html: string): Video[] {
+  const text = (s = '') => { try { return String(JSON.parse(`"${s}"`)); } catch { return ''; } };
+  return html.split('"videoRenderer":{').slice(1).flatMap((part) => {
+    const videoId = /^"videoId":"([\w-]{11})"/.exec(part)?.[1];
+    const title = text(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(part)?.[1]);
+    if (!videoId || !title) return [];
+    return [{ videoId, title, link: `https://www.youtube.com/watch?v=${videoId}`, channel: text(/"(?:ownerText|longBylineText)":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(part)?.[1]), length: /"lengthText":\{.*?"simpleText":"([\d:]+)"/.exec(part)?.[1] ?? '' }];
+  }).slice(0, 10);
 }
 
 function openPlayer(videoId: string, watchUrl: string) {
