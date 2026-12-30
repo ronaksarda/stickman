@@ -600,7 +600,7 @@ describe('runCommand', () => {
     expect(ok).toEqual({ code: 0, out: expect.stringMatching(/^key:\[\]\s+42\s+héllo$/) });
     expect(bad.code).toBe(1);
     expect(cancelled).toBe('stopped');
-  }, 20_000);
+  }, 60_000); // GitHub's PC once needed more than 20 seconds to start PowerShell
 });
 
 it('a Yes for one row is not a Yes for the same button of another row', async () => {
