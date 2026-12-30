@@ -22,7 +22,6 @@ import { aboutUser, profileSummary, recallGraph, recordHabit, rememberEdge } fro
 import { learnFrom, recall } from './learn';
 import { people } from './people';
 import { pushWatchEvent } from './watch';
-import { captureError, requestTrace, span, type TraceRef } from './trace';
 import { known } from './known';
 import { isEcho, judgeTone, line, smallTalk, type LineKind, type Tone } from './persona';
 import { givenByUser, hide } from './private';
@@ -120,7 +119,7 @@ function addTurn(user: string, reply: string) {
 }
 const stallTimers = new Map<string, NodeJS.Timeout>();
 
-type Current = { own: boolean; text: string; requestId: string; abort: AbortController; trace: TraceRef | null; run: Run<S> };
+type Current = { own: boolean; text: string; requestId: string; abort: AbortController; run: Run<S> };
 let current: Current | null = null;
 type Pending = { kind: 'pick'; step: string; items: Item[]; timer: NodeJS.Timeout } | { kind: 'confirm'; step: string; timer: NodeJS.Timeout };
 let pending: Pending | null = null;
@@ -170,7 +169,7 @@ async function job(ctx: ToolCtx, work: Promise<Outcome>): Promise<Outcome> {
 async function exec(step: Step, ctx: ToolCtx): Promise<Outcome> {
   const tool = tools[step.tool];
   const target = targetFor(step, ctx);
-  const run = () => span(step.tool, 'tool', () => tool.run(step.args, ctx));
+  const run = async () => tool.run(step.args, ctx);
   if (step.tool === 'agent.do' || step.tool === 'calendar.add' || step.tool.startsWith('code.')) {
     handsFull++;
     return job(ctx, run()).finally(() => void handsFull--);
@@ -179,14 +178,12 @@ async function exec(step: Step, ctx: ToolCtx): Promise<Outcome> {
   if (!target) return run();
   ui.showTarget(target);
   let out: Outcome = {};
-  await span('drive', 'drive', () =>
-    drive.errand(
-      target,
-      async () => {
-        out = await run();
-      },
-      catalog[step.tool].tier === 0, // read-only: start it while he drives
-    ),
+  await drive.errand(
+    target,
+    async () => {
+      out = await run();
+    },
+    catalog[step.tool].tier === 0, // read-only: start it while he drives
   );
   return out;
 }
@@ -362,7 +359,7 @@ function slot(i: number) {
         info = tools[step.tool].prepare
           ? await tools[step.tool].prepare!(step.args, ctx)
           : step.tool === 'web.find'
-            ? { action: 'Search a site I do not know', source: String(step.args.site), dest: 'SerpApi + cloud browser', size: '-', fingerprint: async () => String(step.args.site) }
+            ? { action: 'Search a site I do not know', source: String(step.args.site), dest: 'The website and a search service', size: '-', fingerprint: async () => String(step.args.site) }
             : { action: step.tool, source: '-', dest: '-', size: '-', fingerprint: async () => JSON.stringify(step.args) };
       } catch (e) {
         if (e instanceof ToolError) return stopWith(s, e.line, e.kind);
@@ -406,7 +403,6 @@ function slot(i: number) {
         if (e instanceof ToolError) return { ...stopWith(s, e.line, e.kind), failed: e.kind === 'error' || e.kind === 'device-fail' || e.kind === 'device-offline' };
         if (e instanceof BrainError) return e.problem === 'cancelled' ? { ...s, stop: true } : { ...stopWith(s, brainLine(e)), failed: true };
         console.error('[couch] tool failed:', step.tool, e instanceof Error ? e.name : 'unknown');
-        captureError(e); // scrubbed to the error type in trace.ts
         return { ...stopWith(s, (e as NodeJS.ErrnoException)?.code === 'ENOSPC' ? 'The disk is full. I could not save that.' : line('error')), failed: true };
       }
     },
@@ -503,8 +499,7 @@ const remember: Stage<S> = {
         pushWatchEvent({ type: 'context', mode: 'code' });
       }
       const plain = !Object.values(st.args).some(isRef);
-      // Not waited for: the next request must not queue behind a database.
-      void recordHabit(st.tool).then((offer) => offer && plain && judgeStep(st, { userText: '', deviceKind: kindOf(st) }).mode === 'auto' && ui.offerShortcut(st)).catch(() => undefined);
+      if (recordHabit(st.tool) && plain && judgeStep(st, { userText: '', deviceKind: kindOf(st) }).mode === 'auto') ui.offerShortcut(st);
     }
     return s;
   },
@@ -512,12 +507,9 @@ const remember: Stage<S> = {
 
 let row: Stage<S>[] = [];
 
-/** One span per step. Skipped slots (nothing to do) still show up, with near-zero duration. */
-const traced = (st: Stage<S>): Stage<S> => ({ id: st.id, execute: (go) => span(st.id, 'step', () => st.execute(go)) });
-
 export function initWorkflow(deps: UI) {
   ui = deps;
-  row = [listen, stall, planStep, check, ...Array.from({ length: SLOTS }, (_, i) => slot(i)).flat(), respond, remember].map(traced);
+  row = [listen, stall, planStep, check, ...Array.from({ length: SLOTS }, (_, i) => slot(i)).flat(), respond, remember];
 }
 
 function clearPending() {
@@ -564,7 +556,7 @@ async function resume(data: { yes: boolean } | { index: number }) {
   if (!c || !p) return;
   clearPending();
   ui.thinking();
-  await settle(c.requestId, await requestTrace(c.trace, () => c.run.resume(data)));
+  await settle(c.requestId, await c.run.resume(data));
 }
 
 /** Card click or "second"/"none". -1 = none, -2 = timed out. */
@@ -782,13 +774,10 @@ export async function request(text: string, stalled = false, preset: Step[] | nu
   const requestId = randomUUID();
   const abort = new AbortController();
   signals.set(requestId, abort.signal);
-  const cur: Current = { own, text, requestId, abort, trace: null, run: new Run(row) };
+  const cur: Current = { own, text, requestId, abort, run: new Run(row) };
   current = cur;
   givenByUser(wish); // here, not for a wish that only waits in line: the running job still types its own numbers
-  const r = await requestTrace(null, (ref) => {
-    cur.trace = ref;
-    return cur.run.start({ requestId, text: wish, stalled, preset } as S); // listen fills in the rest
-  });
+  const r = await cur.run.start({ requestId, text: wish, stalled, preset } as S); // listen fills in the rest
   await settle(requestId, r);
 }
 

@@ -65,7 +65,7 @@ export function startOnboarding() {
 
 // ---------- API keys: typed once in setup, kept in %APPDATA%\couch\.env, never sent back to the page ----------
 
-export const KEY_NAMES = ['GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'ELEVENLABS_API_KEY', 'SERPAPI_API_KEY', 'BROWSERBASE_API_KEY', 'BROWSERBASE_PROJECT_ID'] as const;
+export const KEY_NAMES = ['GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'ELEVENLABS_API_KEY', 'SERPAPI_API_KEY'] as const;
 const emitKeys = () => emit({ t: 'obKeys', set: Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]])) });
 
 /** Writes values into his own .env and uses them at once. */
@@ -226,5 +226,5 @@ async function buildProfile() {
   const theirs = Array.isArray(out.likes) ? out.likes : typeof out.likes === 'string' ? splitList(out.likes) : [];
   // Speech has no commas ("the office friends dark and taskmaster"): then the model's split wins over one long string.
   const mine = named.length > 1 || !theirs.length ? named : [];
-  await saveProfile({ ...out, likes: [...mine, ...theirs] } as never);
+  saveProfile({ ...out, likes: [...mine, ...theirs] } as never);
 }

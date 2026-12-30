@@ -38,10 +38,9 @@ const Schema = z.object({
   shortcuts: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) })).max(5).default([]),
   caps: z
     .object({
-      browserSessions: z.number().int().min(0).max(1000).default(30),
       serpSearches: z.number().int().min(0).max(1000).default(10), // free plan is a few hundred a month
     })
-    .default({ browserSessions: 30, serpSearches: 10 }),
+    .default({ serpSearches: 10 }),
 });
 
 export type Settings = z.infer<typeof Schema>;

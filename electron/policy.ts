@@ -614,8 +614,6 @@ export function judgeSite(site: string, userText: string): { domain: string; nee
   return { domain, needsConfirm: !(named || [...WELL_KNOWN].some((k) => domain === k || domain.endsWith(`.${k}`))) };
 }
 
-/** Loose block on logins, payments and form posts while browsing. Only a site's own search box may be typed into. */
-export const isSearchBoxSelector = 'input[type=search], [role=searchbox], input[placeholder*="search" i], input[aria-label*="search" i], input[name=q]';
 
 // ---------- daily caps ----------
 

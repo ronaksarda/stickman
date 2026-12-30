@@ -60,11 +60,10 @@ it('one damaged setting does not reset the others', async () => {
 });
 
 it('damaged memory files do not stop the start', async () => {
-  vi.stubEnv('MONGODB_URI', '');
   for (const f of ['facts', 'habit-days', 'habit-offers', 'memory-graph']) writeFileSync(join(dir, `${f}.json`), 'null');
   writeFileSync(join(dir, 'profile.json'), '{}');
   const m = await import('../electron/memory');
-  expect(await m.initMemory(dir)).toBeNull();
+  m.initMemory(dir);
   expect(m.profileSummary()).toBe('');
 });
 

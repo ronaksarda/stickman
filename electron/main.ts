@@ -28,14 +28,13 @@ import { brainStatus, getProvider, ollamaTag, pullModel, setProvider, setRateLim
 import { initRegistry, listDevices, setSimVisible, type DeviceState } from './devices/registry';
 import { NOT_SAVED } from './kept';
 import { hide } from './private';
-import { aboutUser, addFact, closeMemory, forgetMe, initMemory, knowsAnything, setAbout } from './memory';
+import { aboutUser, addFact, forgetMe, initMemory, knowsAnything, setAbout } from './memory';
 import { hasNews } from './brief';
 import * as curious from './curious';
 import * as onboarding from './onboarding';
 import { forgetLearned, initLearn, learnedSummary } from './learn';
 import { afterWake, startWake, stopWake, type Heard } from './wake';
 import { forgetPeople, initPeople, peopleFile } from './people';
-import { flushTrace, initTrace } from './trace';
 import type { Step } from './policy';
 import { getChaos, initSim, simState } from './devices/sim';
 import { adapterFor } from './devices/adapters';
@@ -49,7 +48,6 @@ import { dim, SITES } from './tools/local';
 import { playerBounds } from './tools/media';
 import { clearRing, ringOn } from './tools/ring';
 import { cancelSchedule, listSchedules, startSchedules } from './tools/schedule';
-import { cleanupSessions } from './tools/web';
 import { rt, type Item } from './tools/rt';
 import { forgetPhones, lanAddress, newQrKey, pushPhone, startWatch, tunnel, watchCert, type WatchReply } from './watch';
 import { qrSvg } from './qr';
@@ -61,7 +59,6 @@ app.commandLine.appendSwitch('disable-features', 'AudioFocusEnforcement,MediaSes
 // Keys: a .env next to the app (dev), or in the user data folder (installed build). Never sent to the renderer.
 // The user data file comes first: dotenv keeps the first value it sees, even an empty one copied from .env.example.
 loadEnv({ path: [join(app.getPath('userData'), '.env'), join(app.getAppPath(), '.env')], quiet: true });
-initTrace(); // Sentry must start before the app is ready; it is a no-op without SENTRY_DSN
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL; // set only by `npm run dev`
 const COUCH_W = 240;
@@ -455,11 +452,11 @@ async function doForgetMe() {
     defaultId: 1,
     cancelId: 1,
     title: 'Forget me',
-    message: 'Delete your taste profile, habits and play history, everything he learned, your answers, the install id, and the file index?',
+    message: 'Delete your taste profile, habits, everything he learned, your answers, and the file index?',
     detail: 'Your files are not touched. Stick rebuilds the index next time. The last sorted folders can not be put back after this, and recordings of your voice for the yardstick are deleted too.',
   });
   if (response !== 0) return;
-  const warn = await forgetMe();
+  forgetMe();
   forgetLearned();
   curiosity = curious.fresh();
   question = null;
@@ -470,7 +467,7 @@ async function doForgetMe() {
   saveAndApply({ shortcuts: [] });
   if (watchToken()) disconnectAll();
   startFiles();
-  say(warn ?? 'Done. I forgot everything about you. We start fresh.');
+  say('Done. I forgot everything about you. We start fresh.');
 }
 
 async function addFolder() {
@@ -1329,7 +1326,7 @@ function lockDown() {
   });
 }
 
-const KEY_PAGES = ['https://aistudio.google.com/apikey', 'https://console.groq.com/keys', 'https://openrouter.ai/settings/keys', 'https://elevenlabs.io/app/settings/api-keys', 'https://serpapi.com/manage-api-key', 'https://www.browserbase.com/settings'];
+const KEY_PAGES = ['https://aistudio.google.com/apikey', 'https://console.groq.com/keys', 'https://openrouter.ai/settings/keys', 'https://elevenlabs.io/app/settings/api-keys', 'https://serpapi.com/manage-api-key'];
 
 // ---------- watch remote (docs/WATCH.md) ----------
 
@@ -1486,7 +1483,7 @@ function status(text: string) {
 app.whenReady().then(() => {
   settings = loadSettings();
   const userData = app.getPath('userData');
-  void initMemory(userData).then((note) => note && say(note)); // edges 46-47: one line, then carry on
+  initMemory(userData);
   initLearn(userData);
   initPeople(userData);
   try {
@@ -1675,7 +1672,6 @@ app.whenReady().then(() => {
   if (settings.onboarded) startFiles(); // folders were picked already, even if the questions were skipped
   else onboarding.startOnboarding(); // the index waits for the folder consent
   setTimeout(() => void warmUp(), 1500);
-  void cleanupSessions();
   if (process.env.COUCH_DEMO) void runDemo(process.env.COUCH_DEMO);
   // Real devices have no push channel here: refresh the panel every 15 s while it is visible.
   setInterval(() => !devices.isDestroyed() && devices.isVisible() && listDevices().some((d) => d.adapter !== 'sim') && void pushDeviceList(), 15_000).unref();
@@ -1686,8 +1682,6 @@ app.on('before-quit', () => {
   quitting = true;
   stopWake();
   drive.cancelAll();
-  void closeMemory();
-  void flushTrace();
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());
