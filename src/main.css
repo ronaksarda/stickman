@@ -119,7 +119,7 @@ body.beside.chat-right .bubble {
   display: block;
 }
 
-/* His buttons stay out of the way until the mouse, the keyboard or the mic needs them. */
+/* Always there: nobody finds a button that hides. */
 .tools {
   position: absolute;
   left: 164px;
@@ -127,15 +127,11 @@ body.beside.chat-right .bubble {
   display: grid;
   grid-template-columns: 26px 26px;
   gap: 6px;
-  opacity: 0;
-  pointer-events: none; /* what nobody sees must not take a click */
-  transition: opacity 0.15s;
 }
 
-body.near .tools,
-.tools:focus-within {
-  opacity: 1;
-  pointer-events: auto;
+body.hears #mic {
+  background: #d2382b;
+  color: #fff;
 }
 
 /* The chat is on that side: his buttons go to the other one. */

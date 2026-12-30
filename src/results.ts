@@ -281,6 +281,7 @@ form.addEventListener('submit', (e) => {
   input.value = '';
   if (text) api.send({ c: 'text', text });
 });
+$('mic').addEventListener('click', () => api.send({ c: 'mic' }));
 stop.addEventListener('click', () => api.send({ c: 'stop' }));
 
 // ---------- glass: only the solid parts take the mouse ----------
@@ -317,6 +318,7 @@ api.on((ev) => {
       thinking(false);
       return step(ev.text);
     case 'state':
+      document.body.classList.toggle('hears', ev.state === 'listening');
       return thinking(BUSY.includes(ev.state));
     case 'card':
       shown = ev.body;

@@ -13,7 +13,6 @@ Stick has no server of his own. He talks straight from your PC to the services y
 | Private browser windows, banking and payment pages, password managers | Nowhere | Black in screenshots, no title, no text. A bank statement in a file is read only after you tap Yes. |
 | Names and values of controls in the app he is operating, window titles, commands and their output | Gemma, local or via Gemini API | Only during a task inside an app, or one that needs a command. Password boxes are never read. |
 | The same things as in the Gemini rows here | Groq, OpenRouter or your `BRAIN_URL` | Cloud mode only, only with that key. Free plans may use what you send to improve their models. |
-| What the microphone hears while he waits for "hey stick" | Nowhere, Windows checks it on this PC | Only with that switch on. When it thinks it heard the two words, that one sentence goes to the same service as your voice. |
 | Request text, date, profile summary, last turns | Gemma via Gemini API | Every request, only in cloud mode. |
 | File names, folders, dates, snippets of search candidates | Gemma via Gemini API | Cloud mode only, only with "send file names to the AI" on. |
 | Relevant parts of one file's text | Gemma via Gemini API | Cloud mode only, with "send file contents" on. |

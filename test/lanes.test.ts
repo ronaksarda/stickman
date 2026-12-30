@@ -48,6 +48,11 @@ it('shares the day between the keys, by how much each allows', async () => {
   expect(seen.openrouter).toBeGreaterThan(5);
 });
 
+it('when the first one hangs, the other quick one is next, however much it did today', () => {
+  use(lanes(LITE)[1], 100, Date.now() - 120_000)();
+  expect(lanes(LITE, { other: true })[1].model).toBe('gemini-3.5-flash-lite');
+});
+
 it('stops before a limit instead of running into it', () => {
   const now = Date.now();
   const g = lanes(LITE)[0];

@@ -33,7 +33,6 @@ import { hasNews } from './brief';
 import * as curious from './curious';
 import * as onboarding from './onboarding';
 import { forgetLearned, initLearn, learnedSummary } from './learn';
-import { afterWake, startWake, stopWake, type Heard } from './wake';
 import { forgetPeople, initPeople, peopleFile } from './people';
 import type { Step } from './policy';
 import { getChaos, initSim, simState } from './devices/sim';
@@ -89,12 +88,8 @@ let osReducedMotion = false;
 
 let guy: GuyState = 'idle';
 let phase: drive.Phase = 'idle';
-/**
- * One recording. first = the sentence that came in the same breath as "hey stick"; null when that was not for him.
- * trail = where the mouse was meanwhile, so "this" has a meaning; null = over his own windows.
- * Until it is known that he is meant, the sound waits in "held" and goes nowhere.
- */
-type Turn = { id: number; on: boolean; micOn: boolean; held: Uint8Array[]; live: Live | null; first: Promise<string | null> | null; trail: ({ x: number; y: number } | null)[] };
+/** One recording. trail = where the mouse was meanwhile, so "this" has a meaning; null = over his own windows. */
+type Turn = { id: number; micOn: boolean; live: Live | null; trail: ({ x: number; y: number } | null)[] };
 let turn: Turn | null = null;
 let turnNo = 0;
 let usedAt = Date.now(); // when the user last asked for something
@@ -661,34 +656,19 @@ function gotAnswer(text: string): boolean {
 // The page records and decides when you are done (src/ear.ts). The sound arrives here in pieces and goes on to voice.ts, which sends
 // back what it understood so far. So your words stand in the balloon while you are still talking.
 
-/** first: "hey stick, open..." was heard, and this answers whether it was for him and what was said. Nothing shows until then. */
-function startTurn(first: Turn['first'] = null) {
+function startTurn() {
   dropTurn();
-  const t: Turn = (turn = { id: ++turnNo, on: !first, micOn: false, held: [], live: null, first, trail: [] });
-  emit(couch, { t: 'listen', on: true, id: t.id });
-  if (!first) return setGuy('listening');
-  void first.then((wish) => {
-    if (turn !== t) return;
-    if (wish === null) return dropTurn(); // the TV, or somebody else: nothing happened
-    t.on = true;
-    hush();
-    // The request was already in the first breath: a short moment is enough to see if more comes.
-    if (wish) emit(couch, { t: 'listen', on: true, id: t.id, wait: 1500 });
-    setGuy('listening');
-    showListening(t);
-    for (const pcm of t.held.splice(0)) pushSound(t, pcm);
-  });
+  turn = { id: ++turnNo, micOn: false, live: null, trail: [] };
+  emit(couch, { t: 'listen', on: true, id: turn.id });
+  setGuy('listening');
 }
 
-const showListening = (t: Turn) => t.on && t.micOn && emit(couch, { t: 'words', text: 'Listening...' });
-
 function pushSound(t: Turn, pcm: Uint8Array) {
-  if (!t.on) return void t.held.push(pcm);
   t.live ??= hear((text) => turn === t && emit(couch, { t: 'words', text }));
   t.live.push(pcm);
 }
 
-/** Forget the recording: the user typed instead, or it was not for him. */
+/** Forget the recording: the user typed instead. */
 function dropTurn() {
   const t = turn;
   turn = null;
@@ -697,17 +677,12 @@ function dropTurn() {
   emit(couch, { t: 'listen', on: false });
 }
 
-const listensNow = () => turn?.on ?? false;
-
 /** The recording is over. Turn it into words, then go on as if they had been typed. */
 async function heard(t: Turn, some: boolean) {
-  const wish = t.first ? await t.first : ''; // the check may still be running
   if (turn !== t) return;
   turn = null;
   emit(couch, { t: 'listen', on: false });
-  if (wish === null) return;
-  if (!some && !t.micOn && !t.first) return say('That was a bit short. Hold until you see Listening, then talk.'), setGuy('idle');
-  for (const pcm of t.held.splice(0)) (t.on = true), pushSound(t, pcm);
+  if (!some && !t.micOn) return say('That was a bit short. Hold until you see Listening, then talk.'), setGuy('idle');
   if (settings.voice && !settings.muted && getProvider() === 'gemini') void warm(); // the answer comes in a moment
   setGuy('thinking'); // he scratches his head while listening back; no "on it" line before the answer
   let text = '';
@@ -715,15 +690,13 @@ async function heard(t: Turn, some: boolean) {
     if (some) text = (await t.live?.end()) ?? '';
   } catch (e) {
     console.error('[couch] stt failed:', e instanceof Error ? e.name : 'unknown');
-    if (listensNow()) return; // to the next one already
-    if (!wish) {
-      say("I can't hear you right now. Please type it for me.");
-      showTalk(true);
-      return setGuy('idle');
-    }
+    if (turn) return; // to the next one already
+    say("I can't hear you right now. Please type it for me.");
+    showTalk(true);
+    return setGuy('idle');
   }
-  if (listensNow()) return; // called again in the meantime: the new one counts
-  await handleText([wish, text].filter(Boolean).join(' '), true, t.trail);
+  if (turn) return; // called again in the meantime: the new one counts
+  await handleText(text, true, t.trail);
 }
 
 /** Typed in the dialogue. */
@@ -732,48 +705,7 @@ function typed(text: string) {
   void handleText(text);
 }
 
-let toldDown = 0;
-/** "Hey stick" was heard on this PC. Alone it is like a click on him. With more behind it he listens on while that is being read. */
-function called({ audio, alone }: Heard) {
-  if (!settings.voice || settings.pauseListening || turn) return;
-  // While he talks, his own voice or the TV can sound like his name. That used to cut him off: now the words are checked first.
-  if (!audio || (alone && spokenId === sayId)) return onHotkey();
-  if (!sttReady()) return;
-  startTurn(
-    transcribe(audio, 'audio/wav').then(
-      (text) => {
-        const wish = afterWake(text);
-        return wish && isNoise(wish) ? '' : wish;
-      },
-      (e) => {
-        console.error('[couch] stt failed:', e instanceof Error ? e.name : 'unknown');
-        // Once in ten minutes: the TV can sound like his name too.
-        if (Date.now() - toldDown > 600_000) (toldDown = Date.now()), say("I can't hear you right now. Please type it for me.");
-        return null;
-      },
-    ),
-  );
-}
-
-let wakeTries = 0;
-function setWake() {
-  if (!settings.wakeWord || !settings.voice || settings.pauseListening) return stopWake();
-  startWake(
-    (h) => ((wakeTries = 0), called(h)),
-    (why) => {
-      stopWake();
-      if (why === 'no-english') {
-        say('Windows has no English speech pack here, so I cannot hear my name. Click me instead.');
-        return saveAndApply({ wakeWord: false });
-      }
-      if (wakeTries === 2) say("I can't hear my name. Is a microphone plugged in? You can click me too.");
-      // The microphone was unplugged, or the helper died: try again, less and less often.
-      setTimeout(setWake, Math.min(300_000, 5000 * 2 ** wakeTries++)).unref();
-    },
-  );
-}
-
-// The hotkey, a click on him and the bare wake word all end here. First press starts listening, second press stops.
+// The hotkey, a click on him and the mic button all end here. First press starts listening, second press stops.
 function onHotkey() {
   hush(); // edge 4: talking gets cut off, we listen
   if (!settings.voice || settings.pauseListening) {
@@ -781,7 +713,7 @@ function onHotkey() {
     showTalk(true, true);
     return;
   }
-  if (turn?.on) return emit(couch, { t: 'listen', on: false }); // the second press: done. The page sends the rest, then "heard"
+  if (turn) return emit(couch, { t: 'listen', on: false }); // the second press: done. The page sends the rest, then "heard"
   if (!sttReady()) {
     say('I need a free Gemini key to hear you. Until then, please type.');
     return showTalk(true, true);
@@ -834,6 +766,7 @@ function registerHotkey(): boolean {
 const Cmd = z.discriminatedUnion('c', [
   z.object({ c: z.literal('ready'), osReducedMotion: z.boolean() }),
   z.object({ c: z.literal('hit'), over: z.boolean() }),
+  z.object({ c: z.literal('shape'), rects: z.array(z.object({ x: z.number().int(), y: z.number().int(), width: z.number().int().min(1).max(300), height: z.number().int().min(1).max(300) })).max(3), over: z.boolean() }),
   z.object({
     c: z.literal('drag'),
     phase: z.enum(['start', 'move', 'end']),
@@ -926,6 +859,7 @@ function onCmd(e: IpcMainEvent, raw: unknown) {
     if (cmd.c === 'closeChat') return showTalk(false);
     if (cmd.c === 'hit') return results.setIgnoreMouseEvents(!cmd.over);
     if (cmd.c === 'text') return typed(cmd.text);
+    if (cmd.c === 'mic') return settings.voice && !settings.pauseListening ? onHotkey() : say('Listening is off. Right-click me to turn it on.');
     if (cmd.c === 'stop') return void workflow.stop();
     if (cmd.c === 'confirm') return workflow.answerConfirm(cmd.id, cmd.yes);
     if (cmd.c === 'pick') return pushPhone({ t: 'picked' }), workflow.answerPick(cmd.index);
@@ -957,6 +891,9 @@ function onCmd(e: IpcMainEvent, raw: unknown) {
       return pushState();
     case 'hit':
       return couch.setIgnoreMouseEvents(!cmd.over);
+    case 'shape':
+      couch.setShape(cmd.rects); // none = the whole window
+      return couch.setIgnoreMouseEvents(!cmd.over);
     case 'drag':
       if (cmd.phase === 'start') {
         drive.dragStart({ x: cmd.x, y: cmd.y });
@@ -981,7 +918,7 @@ function onCmd(e: IpcMainEvent, raw: unknown) {
       clicked = Date.now();
       return onHotkey(); // same as the hotkey: press to talk, press again (or go quiet) to stop
     case 'hearing':
-      if (turn?.id === cmd.id) (turn.micOn = true), showListening(turn);
+      if (turn?.id === cmd.id) (turn.micOn = true), emit(couch, { t: 'words', text: 'Listening...' });
       return;
     case 'sound':
       if (turn?.id === cmd.id) pushSound(turn, cmd.pcm);
@@ -990,7 +927,6 @@ function onCmd(e: IpcMainEvent, raw: unknown) {
       if (turn?.id === cmd.id) void heard(turn, cmd.some).catch(failed);
       return;
     case 'micError':
-      if (turn?.first) return void heard(turn, false).catch(failed); // "hey stick, ..." was heard before: do that
       dropTurn();
       say("I can't find a microphone. Plug one in, or type to me.");
       showTalk(true);
@@ -1016,7 +952,6 @@ function saveAndApply(patch: Partial<Settings>) {
   pushSettings();
   buildTray();
   setHints({ speaks: settings.speaks });
-  setWake();
 }
 
 // His icon near the clock, drawn as text. Each # is one dark pixel.
@@ -1174,7 +1109,6 @@ function buildTray() {
           label: 'I speak',
           submenu: ([['auto', 'Hindi and English mixed, or let him find out'], ['en', 'English'], ['hi', 'Hindi']] as const).map(([id, label]) => ({ label, type: 'radio' as const, checked: settings.speaks === id, click: () => saveAndApply({ speaks: id }) })),
         },
-        { label: 'Listen for "hey stick"', type: 'checkbox', checked: settings.wakeWord, enabled: settings.voice, click: (i) => saveAndApply({ wakeWord: i.checked }) },
         { label: 'Pause listening', type: 'checkbox', checked: settings.pauseListening, click: (i) => saveAndApply({ pauseListening: i.checked }) },
         { label: 'He may ask me things', type: 'checkbox', checked: settings.curious, click: (i) => saveAndApply({ curious: i.checked }) },
         {
@@ -1647,8 +1581,7 @@ app.whenReady().then(() => {
     if (registryNote) say(registryNote);
     if (settings.onboarded) void checkBrain(false); // setup shows both by itself
     startSchedules(); // late reminders too
-    setWake();
-  });
+    });
   setInterval(maybeAsk, 60_000).unref();
   if (app.isPackaged) {
     const look = () => void newer(app.getVersion()).then((v) => v && v !== update && ((update = v), buildTray(), status(`Version ${v} is there. Right-click me to update.`)), () => undefined);
@@ -1680,7 +1613,6 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   quitting = true;
-  stopWake();
   drive.cancelAll();
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
