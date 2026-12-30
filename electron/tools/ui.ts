@@ -235,6 +235,9 @@ public static class CouchWin32 {
 
   static string TypeOf(ControlType t) { var n = t.ProgrammaticName; return n.Substring(n.IndexOf('.') + 1); }
 
+  // Open and Save in the file window of Windows say that they are a pane called "File name:". What stands on them is the truth.
+  static string Face(AutomationElement el) { var t = new StringBuilder(80); GetWindowText(new IntPtr(el.Current.NativeWindowHandle), t, 80); string s = Clean(t.ToString().Replace("&", "")); return s.Length > 0 ? s : null; }
+
   // Numbered elements of one window. Position in els = id - 1, valid until the next Snapshot.
   public static string Snapshot(long hwnd, int max, int maxText) {
     InitDpi();
@@ -242,18 +245,20 @@ public static class CouchWin32 {
     var root = Root(hwnd);
     var cr = new CacheRequest();
     cr.Add(AutomationElement.NameProperty); cr.Add(AutomationElement.ControlTypeProperty); cr.Add(AutomationElement.BoundingRectangleProperty);
-    cr.Add(AutomationElement.IsEnabledProperty); cr.Add(AutomationElement.IsPasswordProperty); cr.Add(AutomationElement.HasKeyboardFocusProperty); cr.Add(AutomationElement.HelpTextProperty);
+    cr.Add(AutomationElement.IsEnabledProperty); cr.Add(AutomationElement.IsPasswordProperty); cr.Add(AutomationElement.HasKeyboardFocusProperty); cr.Add(AutomationElement.HelpTextProperty); cr.Add(AutomationElement.ClassNameProperty);
     AutomationElementCollection all;
     using (cr.Activate()) all = root.FindAll(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.IsOffscreenProperty, false), new PropertyCondition(AutomationElement.IsControlElementProperty, true)));
     var rows = new List<string>(); int texts = 0; string prevName = "";
     foreach (AutomationElement el in all) {
       if (els.Count >= max) break;
       string type = TypeOf(el.Cached.ControlType);
+      string face = type == "Pane" && el.Cached.ClassName == "Button" ? Face(el) : null; if (face != null) type = "Button";
       if (!Useful.Contains(type)) continue;
       var r = el.Cached.BoundingRectangle;
       if (r.IsEmpty || r.Width < 3 || r.Height < 3) continue;
       string name = Clean(el.Cached.Name);
       if (name.Length == 0) name = Clean(el.Cached.HelpText);
+      if (face != null) name = face;
       if (type == "Text") { if (name.Length == 0 || name == prevName || ++texts > maxText) continue; }
       prevName = name;
       bool pw = el.Cached.IsPassword;
@@ -285,7 +290,7 @@ public static class CouchWin32 {
     if (id < 1 || id > els.Count) return "gone";
     var el = els[id - 1];
     System.Windows.Rect r; string now; string type;
-    try { r = el.Current.BoundingRectangle; now = Clean(el.Current.Name); if (now.Length == 0) now = Clean(el.Current.HelpText); type = TypeOf(el.Current.ControlType); } catch { return "gone"; }
+    try { r = el.Current.BoundingRectangle; now = Clean(el.Current.Name); if (now.Length == 0) now = Clean(el.Current.HelpText); type = TypeOf(el.Current.ControlType); if (type == "Pane") { now = Face(el) ?? now; type = "Button"; } } catch { return "gone"; }
     if (now.Length > 200) now = now.Substring(0, 200);
     if (now != name) return "changed";
     if (r.IsEmpty || r.Width < 1) return "gone";
@@ -543,7 +548,7 @@ public static class CouchWin32 {
     el = null; r = System.Windows.Rect.Empty; type = "";
     if (id < 1 || id > els.Count) return "gone";
     el = els[id - 1]; string now;
-    try { r = el.Current.BoundingRectangle; now = Clean(el.Current.Name); if (now.Length == 0) now = Clean(el.Current.HelpText); type = TypeOf(el.Current.ControlType); } catch { return "gone"; }
+    try { r = el.Current.BoundingRectangle; now = Clean(el.Current.Name); if (now.Length == 0) now = Clean(el.Current.HelpText); type = TypeOf(el.Current.ControlType); if (type == "Pane") { now = Face(el) ?? now; type = "Button"; } } catch { return "gone"; }
     if (now.Length > 200) now = now.Substring(0, 200);
     if (now != name) return "changed";
     try { if (!el.Current.IsEnabled) return "disabled"; } catch { return "gone"; }
