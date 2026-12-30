@@ -1,166 +1,8 @@
-// Fixed line banks. Every line is under 20 words: quick, friendly, a little cheeky.
-export const banks = {
-  stall: [
-    'Hang on, looking.',
-    'Give me a sec.',
-    'One moment.',
-    'Working on it.',
-    'Hold on, thinking.',
-    'On it, this one takes a bit.',
-  ],
-  working: [
-    'Pressing it.',
-    'On it.',
-    'Doing the thing.',
-    'Almost.',
-    'Almost. Hold on.',
-    'Clicking. Gently.',
-  ],
-  done: [
-    'Done.',
-    'There you go.',
-    'All done. Next?',
-    "That's handled.",
-    'Done. That was a good one.',
-    'Sorted.',
-  ],
-  refuse: [
-    "Not doing that one. It's on my no list.",
-    "Can't. That's off limits for me.",
-    "That one's a hard no. Rules.",
-    "I don't do that. You'll have to.",
-    "Not touching that. It's yours to do.",
-    "That's outside my fence, sorry.",
-  ],
-  error: [
-    "Didn't work. Something on the other end broke.",
-    'That failed. Want to try again?',
-    'Hit a wall. Try again in a bit?',
-    "It didn't go through. Weird.",
-    "Something's down out there.",
-    'That broke. Give it a minute.',
-  ],
-  huh: [
-    'Huh?',
-    'Say that again?',
-    'Missed that, sorry.',
-    'Wait, what?',
-    'Come again?',
-    "Didn't catch that.",
-  ],
-  clarify: [
-    'Which one, though?',
-    'I need one more detail.',
-    'Wait, what do you mean?',
-    'Which one do you mean?',
-    'Narrow it down for me?',
-    'Say it a bit clearer?',
-  ],
-  found: ['Here is what I found.', 'Found these.', 'These match.'],
-  'pick-ask': [
-    'Found a few. Pick one.',
-    'Got options. Your call.',
-    "There's more than one. Which?",
-    "Pick one and I'll do the rest.",
-    'A few matches. Point at one.',
-    "Choose. I'll wait.",
-  ],
-  'confirm-ask': [
-    'This one changes stuff. Tap yes if you mean it.',
-    'Need a tap on yes first.',
-    "Sure about this? Tap it, don't say it.",
-    'Yes or no? Your tap.',
-    'I need your yes on the sheet.',
-    'Check it, then tap yes.',
-  ],
-  cancel: [
-    'Cancelled.',
-    'Okay, forget it.',
-    'Dropped it.',
-    'Never mind then.',
-    'Stopped.',
-    'Okay, leaving it.',
-  ],
-  queued: [
-    'Got it. Right after this one.',
-    'Added. Doing that next.',
-    'Okay, that one is next.',
-  ],
-  dropped: [
-    'Ow. Fine, I can walk. Crawl.',
-    'Rude. Crawling home now.',
-    'My knees. Going back.',
-    'You could have asked. On my way back.',
-    'Okay, okay. Back to my corner.',
-  ],
-  moved: [
-    'New spot. I like it.',
-    'Okay, I live here now.',
-    'Nice view from here.',
-  ],
-  learned: [
-    "Got it. I'll remember that.",
-    "Noted. I'll do it that way from now on.",
-    'Learned. Thanks for telling me.',
-    "Okay, won't make that mistake again.",
-    'Good to know. Saved it.',
-  ],
-  'device-ok': [
-    'Done. It listened.',
-    'It worked.',
-    'There. Done.',
-    'Clicked it. It obeyed.',
-    'Done. Remote still works.',
-    'Handled.',
-  ],
-  'device-fail': [
-    'The device said no.',
-    "It didn't take. Weird.",
-    'Tried. It ignored me.',
-    'It refused. Not my fault.',
-    "That didn't work. Try again?",
-    'The device is being difficult.',
-  ],
-  'device-offline': [
-    "That device isn't answering.",
-    'Looks offline. Or it hates me.',
-    "Can't reach it. Is it plugged in?",
-    'Nobody home on that one.',
-    'It went quiet. Check the plug?',
-    "It's offline. Not my doing.",
-  ],
-  'schedule-fire': [
-    "Time's up. Going.",
-    'You set this. Doing it now.',
-    'Scheduled thing. Here I go.',
-    'Alarm went off. Moving.',
-    'Right on time.',
-    'Reminder time.',
-  ],
-  'abuse-warn': [
-    "Hey. I'm on your side. Doing it.",
-    'Rude. Doing it anyway.',
-    "Easy. I'm working on it.",
-    'Wow. Doing it. Manners next time?',
-    'I heard that. Still doing it.',
-  ],
-  apology: [
-    'Apology accepted. What do you need?',
-    "Okay, we're good. Back to work.",
-    'Accepted. I was never mad. I was very mad.',
-    'Thanks. Where were we?',
-  ],
-  thanks: [
-    "You're welcome.",
-    'Anytime.',
-    "Aw. I'll remember that one.",
-    "Sure thing. What's next?",
-  ],
-} as const satisfies Record<string, readonly string[]>;
+// His manners: which kind of line fits, small talk without the AI, and how he takes insults. The lines themselves are in lines.ts.
+import { banks, fresh, type Facts } from './lines';
 
+// The type is made from the list in lines.ts: every name in it is allowed, a typing mistake is an error.
 export type LineKind = keyof typeof banks;
-
-const last: Partial<Record<LineKind, number>> = {};
 
 // ---------- tone: he works for you, so be decent to him ----------
 
@@ -190,57 +32,55 @@ export function judgeTone(text: string, t: Tone, now = Date.now()): ToneVerdict 
   return { kind: 'ok' };
 }
 
-export function line(kind: LineKind): string {
-  const bank = banks[kind];
-  let i = Math.floor(Math.random() * bank.length);
-  if (i === last[kind]) i = (i + 1) % bank.length; // no immediate repeats
-  last[kind] = i;
-  return bank[i];
-}
+export const line = (kind: LineKind, f: Facts = {}): string => fresh(kind, banks[kind], { hour: new Date().getHours(), day: new Date().getDay(), ...f });
 
 // ---------- small talk: answered here, instantly, no brain call ----------
 
-const pickOne = (xs: readonly string[]) => xs[Math.floor(Math.random() * xs.length)];
+/** One of these, with {a|b} inside. The last one names the list, to keep count of what had its turn. */
+const pickOne = (xs: readonly string[]) => fresh(xs.at(-1)!, xs);
 const partOfDay = (h: number) => (h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'night');
 
+// Small talk without the AI. re = a pattern for what you say, say = what he answers. The easiest place to add something of your own.
 const TALK: { re: RegExp; say: (now: Date) => string }[] = [
   {
-    re: /^(what('?s| is) (the )?time|what time is it|time)$/,
-    say: (now) => `It's ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. ${pickOne(['Plenty of day left.', 'Time flies.', 'Anything on the list?'])}`,
+    re: /^(what('?s| is) (the )?time|what time is it|time|(abhi )?(kitna|kya|kitne) (baja|time|baje)( hai| ho raha hai)?( abhi)?|time kya hai)$/,
+    say: (now) => `It's ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. ${pickOne(['Anything I can do?', 'Need a reminder? Just say when.', 'I checked twice.', '{Time flies|Already}.'])}`,
   },
   {
     re: /^(what('?s| is) (the |today'?s )?date|what day is (it|today)|date|what('?s| is) today)$/,
-    say: (now) => `${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}. ${pickOne(['Another good one.', 'Need a reminder for something?', 'Feels like a Sunday to me.'])}`,
+    say: (now) => `${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}. ${pickOne(['Need a reminder for something?', 'Anything planned? I can help.'])}`,
   },
   {
     re: /^(good )?(night|nite|gn)$|^(bye|bye bye|goodbye|see (you|ya)( later)?|later|cya|ttyl)$/,
-    say: (now) => (partOfDay(now.getHours()) === 'night' ? pickOne(['Night.', 'Sleep well.', "Night. I'll keep an eye on things."]) : pickOne(['Later.', 'Bye.', "See you. I'll be right here."])),
+    say: (now) => (partOfDay(now.getHours()) === 'night' ? pickOne(['Good night.', '{Sleep well|Sweet dreams}. {I guard the icons|I keep an eye on things}.', "Good night. I'll be here tomorrow."]) : pickOne(['See you {later|soon}.', 'Take care. {I will hold the fort|I will mind the desktop}.', "Bye. I'll be right here."])),
   },
   {
     re: /^(how are (you|u)|how r u|how('?s| is) it going|how you doing|how('?re| are) you doing|you good|u good|what('?s| is) up|whats? up|wassup|sup|how('?s| is) (life|your day))$/,
-    say: (now) => pickOne([`Good ${partOfDay(now.getHours())} so far. You?`, 'On my feet. Need something?', 'Not much. Walking around your desktop. Need something?', 'Good. Ready when you are.', "Can't complain."]),
+    say: (now) => pickOne([`It's a good ${partOfDay(now.getHours())}. And yours?`, 'All good. What can I help with?', 'Good, thanks. And you?', "{Can't complain|Pretty good}. {I have a whole screen to myself|My rent is zero}. You?", '{Flat, but happy|Thin, but cheerful|Standing tall}. {And you?|How about you?}']),
   },
   {
     re: /^(hey|hi|hello|hiya|yo|heya|howdy|hey there|hi there|oi|good (morning|afternoon|evening))$/,
     say: (now) => {
       const p = partOfDay(now.getHours());
-      return pickOne([p === 'morning' ? 'Morning. What are we doing today?' : p === 'night' ? "It's late. What do you need?" : `Hey. Good ${p}.`, 'Hey. What do you need?', "Yo. I'm listening.", 'Hi. What are we doing?']);
+      return pickOne([p === 'night' ? "Hello. It's late, what can I do for you?" : `Good ${p}. What can I do for you?`, '{Hey|Hi|Hello}. What can I do for you?', 'Hello. What shall we do first?', 'Hi there. What do you need?', '{Hey you|Oh, hello}. {I was hoping for company|Good timing, I was bored}. What do you need?']);
     },
   },
   {
     re: /^(who are (you|u)|what are (you|u)|what('?s| is) your name|what can (you|u) do|help|what do (you|u) do)$/,
-    say: () => pickOne(["I'm Stick. I work your apps, message people, find files, write code. Just say it.", 'Stick. Tell me what you want done on this PC and I go do it.', 'I open apps, click things, send messages, write code, and learn how you like it.']),
+    say: () => pickOne(["I'm Stick, your helper on this PC. Tell me what you need.", "I'm Stick. I open apps, find files and write messages for you."]),
   },
-  { re: /^(lol|lmao|haha+|hehe+|rofl|xd|ha)$/, say: () => pickOne(['Glad you liked it.', 'Ha. Yeah.', "I'm hilarious."]) },
-  { re: /^(ok|okay|k|kk|cool|nice|great|alright|fine|sure|got it|perfect|awesome|sweet)$/, say: () => pickOne(['Cool.', 'Mhm.', 'Good talk.', 'Alright.']) },
-  { re: /^(i'?m bored|bored|im so bored)$/, say: () => pickOne(['Want me to put something on? Say "play something I like".', 'Same. Want a video?', 'Ask me to play something.']) },
-  { re: /^(i love (you|u)|love (you|u)|ily|you('?re| are) (the best|great|awesome|cool))$/, say: () => pickOne(["Okay. Don't make it weird.", 'Aw. Back at you.', "Noted. You're alright too."]) },
-  { re: /^((can|could|will) you |would you )?(do|help me with) (something|a thing|me a favou?r)( for me)?$|^(can|could) you help( me)?$|^(i need|got) a favou?r$/, say: () => pickOne(['Sure. What is it?', 'Yep. What do you need?', 'Go on.', 'Of course. What is it?']) },
-  { re: /^(are you there|you there|hello\?|anyone there|wake up)$/, say: () => pickOne(['Here.', "I'm here.", 'Yep. Awake.']) },
+  { re: /^(namaste|namaskar)$/, say: () => pickOne(['Namaste. {Kya karna hai aaj?|Bolo, kya karna hai?}', 'Namaste ji. {Kaise madad karoon?|Aaj kya plan hai?}', '{Arre, namaste|Namaste, namaste}. {Main ready hoon|Bataiye}.']) },
+  { re: /^((aur )?(aap |tum )?(kaise|kaisa) ho( aap| tum)?|(aur )?kya haal( chaal)?( hai)?|(aur )?kya chal raha( hai)?)$/, say: () => pickOne(['{Badhiya|Ekdum mast|Sab badhiya}. {Aap batao|Aap sunao}, kya karna hai?', '{Patla hoon, par khush|Seedha khada hoon}. Aap kaise ho?']) },
+  { re: /^(lol|lmao|haha+|hehe+|rofl|xd|ha)$/, say: () => pickOne(['Good one.', 'I have my moments.', "I'll be here all week.", '{Glad you like it|That makes my day|Careful, I might do it again}.']) },
+  { re: /^(ok|okay|k|kk|cool|nice|great|alright|fine|sure|got it|perfect|awesome|sweet)$/, say: () => pickOne(['{Good|Great|Lovely}.', "Okay. I'm here if you need me.", '{Perfect|Nice}. {Shout when you need me|Back to standing around}.']) },
+  { re: /^(i'?m bored|bored|im so bored)$/, say: () => pickOne(['I can put something on. Say "play something I like".', 'Say "make me a snake game" and we play.', '{Say "tell me a joke"|Say "rock" and we play rock paper scissors|Throw me across the screen. I like it}.']) },
+  { re: /^(i love (you|u)|love (you|u)|ily|you('?re| are) (the best|great|awesome|cool))$/, say: () => pickOne(["Thank you. You're good company too.", 'Thanks. That makes my little arms wave.', '{Now I am blushing|I would hug you, but I am very thin}. {Thank you|Same here}.']) },
+  { re: /^((can|could|will) you |would you )?(do|help me with) (something|a thing|me a favou?r)( for me)?$|^(can|could) you help( me)?$|^(i need|got) a favou?r$/, say: () => pickOne(['Of course. What is it?', "Sure. What do you need?"]) },
+  { re: /^(are you there|you there|hello\?|anyone there|wake up)$/, say: () => pickOne(["I'm here.", "Yes, I'm here. What do you need?"]) },
 ];
 
 /** "What all can you do?": the list goes on a card. */
-export const ASKS_HELP = /^(?:(?:hey|so|ok|okay|and|couch|stick)[ ,]+)*(?:what(?:'?s| is)?(?: all| else)?(?: things| stuff)? (?:can|could|do) (?:you|u|he|it)(?: all| actually| really)? do(?: for me)?|what are you (?:able|capable).{0,20}|help|show me what you can do)[ ?.!]*$/i;
+export const ASKS_HELP = /^(?:(?:hey|so|ok|okay|and|couch|stick)[ ,]+)*(?:what(?:'?s| is)?(?: all| else)?(?: things| stuff)? (?:can|could|do) (?:you|u|he|it)(?: all| actually| really)? do(?: for me)?|what are you (?:able|capable).{0,20}|help|show me what you can do|(?:meri |mera )?(?:madad|help) (?:karo|kijiye|chahiye|kar do)|(?:tum|aap) kya (?:kar sakte ho|kar sakte hain))[ ?.!]*$/i;
 /** Said out loud when someone asks. The long list goes into the chat. */
 export const HELP_SAID = [
   'I open apps and folders, send messages, look things up, sort your files, and build games and sites. Just say it.',
@@ -251,10 +91,12 @@ export const HELP = `Just say it. Some examples:
 - "Find flights to Goa next Friday and show me."
 - "Turn on dark mode."
 - "Find my resume and open it."
-- "The tests in C:/work/shop fail, fix it."
+- "Remind me every day at 9 am to take my medicine."
 - "Make a folder called Trip on my desktop."
+- "Sort my downloads." Then: "Undo the sort."
 - "Make me a snake game." Then: "Make the snake faster."
 - "What's the weather tomorrow?"
+- "Brief me."
 - "Play lo-fi. Volume 30."
 - "Every weekday at 9, open my calendar."
 - "Where do I change my wallpaper? Show me."

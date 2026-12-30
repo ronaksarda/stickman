@@ -1,5 +1,7 @@
+// The internet: search, read a page, download, open a link.
+//
 // Web tools: find (SerpApi finds, Browserbase verifies), read, download, open.
-import { app, shell } from 'electron';
+import { app } from 'electron';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -11,6 +13,7 @@ import { answer, rank } from '../gemma';
 import { guardUrl, isSearchBoxSelector, judgeSite, PolicyError, useCap } from '../policy';
 import { chunks } from './extract';
 import { freeName } from './files';
+import { goToPage } from './goto';
 import { siteSearch, SerpDown, webSearch, type Organic } from './serp';
 import { fmtSize, ids, ref, rt, ToolError, type Ctx, type Item, type Tool } from './rt';
 
@@ -19,7 +22,14 @@ const bbKey = () => process.env.BROWSERBASE_API_KEY ?? '';
 export const browserReady = () => Boolean(bbKey() && process.env.BROWSERBASE_PROJECT_ID);
 const sessionsFile = () => join(rt.userData, 'bb-sessions.json');
 
-const readIds = async (): Promise<string[]> => JSON.parse(await readFile(sessionsFile(), 'utf8').catch(() => '[]')) as string[];
+const readIds = async (): Promise<string[]> => {
+  try {
+    const ids: unknown = JSON.parse(await readFile(sessionsFile(), 'utf8'));
+    return Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return []; // none yet, or damaged
+  }
+};
 const writeIds = (x: string[]) => writeFile(sessionsFile(), JSON.stringify(x)).catch(() => undefined);
 
 async function release(id: string) {
@@ -41,11 +51,11 @@ export async function cleanupSessions() {
 
 /** One cloud browser session, always released in `finally`. */
 export async function withBrowser<T>(fn: (page: Page) => Promise<T>, signal: AbortSignal): Promise<T> {
-  if (!browserReady()) throw new ToolError('No cloud browser key set up. Add the Browserbase key.');
+  if (!browserReady()) throw new ToolError('I need a Browserbase key for that. Right-click me, then AI keys and setup.');
   try {
     useCap(rt.userData, 'browser', rt.settings().caps.browserSessions);
   } catch (e) {
-    if (e instanceof PolicyError) throw new ToolError('Out of browser trips for today. The cap says so.');
+    if (e instanceof PolicyError) throw new ToolError('My website visits are used up for today. Please ask me tomorrow.');
     throw e;
   }
   const res = await fetch(`${BB}/sessions`, {
@@ -54,7 +64,7 @@ export async function withBrowser<T>(fn: (page: Page) => Promise<T>, signal: Abo
     body: JSON.stringify({ projectId: process.env.BROWSERBASE_PROJECT_ID }),
     signal: AbortSignal.timeout(20_000),
   }).catch(() => null);
-  if (!res?.ok) throw new ToolError("The cloud browser won't start.");
+  if (!res?.ok) throw new ToolError("My browser didn't start. Please try again in a minute.");
   const s = (await res.json()) as { id: string; connectUrl: string };
   await writeIds([...(await readIds()), s.id]);
   let browser: Browser | null = null;
@@ -100,10 +110,10 @@ async function dismissCookies(page: Page) {
 }
 
 const WHY: Record<string, string> = {
-  captcha: "Bot wall. I'm not fighting it.",
-  login: "It wants a login. I don't do logins.",
-  redirect: 'It sent me to some other site. Stopped.',
-  load: "That site won't load.",
+  captcha: "That site only lets people in. Please open it yourself.",
+  login: 'That site wants you to sign in. Please open it yourself.',
+  redirect: 'It sent me to a different site, so I stopped. Try another one.',
+  load: "That site doesn't load. Please try again later.",
 };
 
 const matches = (text: string, query: string) => {
@@ -117,7 +127,7 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
   const { domain } = judgeSite(a.site, ctx.userText);
   rt.say(`Looking on ${domain}.`);
   await guardUrl(`https://${domain}`).catch(() => {
-    throw new ToolError("That's not a site I'll go to.", 'refuse');
+    throw new ToolError("I don't go to that kind of site. You can open it yourself.", 'refuse');
   });
   const deadline = AbortSignal.any([ctx.signal, AbortSignal.timeout(60_000)]);
   let found: Organic[] = [];
@@ -131,7 +141,8 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
   const shopping = /cheap|price|buy|cost|\$/i.test(ctx.userText);
   if (!browserReady() && found.length) {
     const items = ids(found.slice(0, 3).map((r) => ({ kind: 'link' as const, title: r.title, detail: `${domain} · not checked (no cloud browser)`, snippet: r.snippet, data: { url: r.link } })));
-    return { items, say: "Found these. Couldn't double-check them without the cloud browser." };
+    // No cloud browser to read the pages with: the lines of the search answer most questions.
+    return { items, chosen: items[0], say: await answer(ctx.userText || a.query, found.map((r) => `${r.title}: ${r.snippet}`).join('\n'), ctx.signal) };
   }
   return withBrowser(async (page) => {
     let loads = 0;
@@ -149,7 +160,7 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
       const home = await load(page, `https://${domain}`, domain);
       if (!home.ok) throw new ToolError(WHY[home.why]);
       const box = page.locator(isSearchBoxSelector).first();
-      if (!(await box.isVisible({ timeout: 2000 }).catch(() => false))) throw new ToolError("Couldn't find a search box on that site.");
+      if (!(await box.isVisible({ timeout: 2000 }).catch(() => false))) throw new ToolError("I found no search box there. Ask me to search the web instead.");
       await box.fill(a.query);
       await box.press('Enter');
       await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
@@ -161,7 +172,7 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
         .slice(0, 10)
         .map((l) => ({ ...l, snippet: '' }));
     }
-    if (!candidates.length) throw new ToolError('Nothing there matched. Describe it differently?');
+    if (!candidates.length) throw new ToolError('I found nothing like that there. Can you describe it another way?');
     rt.progress(`on ${domain}, checking...`);
     const best = await rank(a.query, candidates.map((c) => `${c.title} | ${c.link} | ${c.snippet}`), 3, deadline);
     const order = (best.length ? best : [0, 1, 2]).map((i) => candidates[i]).filter(Boolean);
@@ -188,7 +199,7 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
       const p = shopping ? price(r.text.slice(0, 5000)) : undefined;
       verified.push({ kind: 'link', title: r.title || c.title, detail: `${domain}${p ? ` · ${p}` : ''}`, snippet: r.text.slice(0, 200).replace(/\s+/g, ' '), data: { url: r.url } });
     }
-    if (!verified.length) throw new ToolError(stop || (deadline.aborted ? 'Ran out of time on that site.' : 'Nothing there matched. Describe it differently?'));
+    if (!verified.length) throw new ToolError(stop || (deadline.aborted ? 'That site took too long. Please ask me once more.' : 'I found nothing like that there. Can you describe it another way?'));
     const items = ids(verified);
     return { items, chosen: items.length === 1 ? items[0] : undefined };
   }, deadline);
@@ -196,15 +207,15 @@ async function find(a: { site: string; query: string; filetype?: string }, ctx: 
 
 async function urlOf(a: { ref?: string; url?: string }, ctx: Ctx): Promise<URL> {
   const raw = a.ref ? String(ref(a.ref, ctx).data.url ?? '') : String(a.url);
-  if (!raw) throw new ToolError("That one doesn't have a link.", 'refuse');
+  if (!raw) throw new ToolError("That one has no link. Please pick another one.", 'refuse');
   try {
     return await guardUrl(raw);
   } catch {
-    throw new ToolError("That's a private or non-https address. Not going.", 'refuse');
+    throw new ToolError("That address is not safe, so I don't open it.", 'refuse');
   }
 }
 
-// ---------- download: allowed types, 100 MB, Downloads/Couch, every redirect hop re-checked ----------
+// ---------- download: allowed types, 100 MB, Downloads/Stick, every redirect hop re-checked ----------
 
 const ALLOWED = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'jpg', 'jpeg', 'png']);
 const MAX_DL = 100 * 1024 * 1024;
@@ -219,13 +230,13 @@ async function fetchGuarded(u: URL, method: 'HEAD' | 'GET', signal: AbortSignal)
     if (!next) break;
     url = await guardUrl(new URL(next, url).href);
   }
-  throw new ToolError('Too many redirects. Stopped.');
+  throw new ToolError('That page keeps sending me around, so I stopped. Try another link.');
 }
 
 async function probe(u: URL, signal: AbortSignal) {
   const res = await fetchGuarded(u, 'HEAD', signal).catch((e) => {
     if (e instanceof ToolError) throw e;
-    throw new ToolError("That site won't answer.");
+    throw new ToolError("That site doesn't answer. Please try again later.");
   });
   const type = MIME[(res.headers.get('content-type') ?? '').split(';')[0].trim()] ?? extname(u.pathname).slice(1).toLowerCase();
   const size = Number(res.headers.get('content-length') ?? NaN);
@@ -253,8 +264,8 @@ export const webTools: Record<string, Tool<any>> = {
       });
       if (!r?.facts) {
         // No search key, or its limit is used up: the user's own browser still works.
-        await shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`);
-        return { say: 'Opened the search in your browser.' };
+        const open = await goToPage(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`);
+        return { say: open ?? 'Opened the search in your browser.' };
       }
       const items = ids(r.hits.slice(0, 3).map((h) => ({ kind: 'link' as const, title: h.title, detail: new URL(h.link).hostname, snippet: h.snippet, data: { url: h.link } })));
       return { items, chosen: items[0], say: await answer(`${ctx.userText || a.query}\n(Today is ${new Date().toDateString()}.)`, r.facts, ctx.signal) };
@@ -280,16 +291,16 @@ export const webTools: Record<string, Tool<any>> = {
     async prepare(a, ctx) {
       const u = await urlOf(a, ctx);
       const p = await probe(u, ctx.signal);
-      if (!ALLOWED.has(p.type)) throw new ToolError(`I only download pdf, docx, xlsx, pptx, csv, txt, jpg, png. That's ${p.type || 'unknown'}.`, 'refuse');
-      if (p.size > MAX_DL) throw new ToolError('Over 100 MB. Too heavy for me.', 'refuse');
-      const dir = join(app.getPath('downloads'), 'Couch');
+      if (!ALLOWED.has(p.type)) throw new ToolError(`I only download documents and pictures, not ${p.type || 'unknown'} files. You can get it yourself.`, 'refuse');
+      if (p.size > MAX_DL) throw new ToolError('That is over 100 MB, too big for me. Please download it yourself.', 'refuse');
+      const dir = join(app.getPath('downloads'), 'Stick');
       return { action: 'Download file', source: u.href, dest: join(dir, p.name), size: Number.isFinite(p.size) ? fmtSize(p.size) : 'unknown', fingerprint: async () => JSON.stringify(await probe(u, ctx.signal)) };
     },
     async run(a, ctx) {
       const u = await urlOf(a, ctx);
       const p = await probe(u, ctx.signal);
-      if (!ALLOWED.has(p.type) || p.size > MAX_DL) throw new ToolError('That file changed into something I will not download.', 'refuse');
-      const dir = join(app.getPath('downloads'), 'Couch');
+      if (!ALLOWED.has(p.type) || p.size > MAX_DL) throw new ToolError('That file changed into something unsafe, so I left it.', 'refuse');
+      const dir = join(app.getPath('downloads'), 'Stick');
       await mkdir(dir, { recursive: true });
       const dest = await freeName(dir, p.name);
       const part = `${dest}.part`;
@@ -308,15 +319,15 @@ export const webTools: Record<string, Tool<any>> = {
         await rename(part, dest);
       } catch (e) {
         await unlink(part).catch(() => undefined); // never leave a partial file behind
-        throw new ToolError((e as Error).message === 'too-big' ? 'It kept growing past 100 MB. Stopped and cleaned up.' : 'Download failed. Cleaned up the pieces.');
+        throw new ToolError((e as Error).message === 'too-big' ? 'That is over 100 MB, too big for me. Please download it yourself.' : "The download didn't work. Please ask me once more.");
       }
-      return { card: { title: 'Downloaded', body: dest }, say: "Saved it to Downloads, Couch folder. Didn't open it." };
+      return { card: { title: 'Downloaded', body: dest }, say: "Saved in Downloads, in the Stick folder. I haven't opened it." };
     },
   },
   'web.open': {
     async run(a, ctx) {
-      await shell.openExternal((await urlOf(a, ctx)).href);
-      return { sayKind: 'done' };
+      const open = await goToPage((await urlOf(a, ctx)).href, a.ref ? ref(a.ref, ctx).title : '', ctx.userText);
+      return open ? { say: open } : { sayKind: 'done' };
     },
   },
 };

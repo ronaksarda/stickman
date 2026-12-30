@@ -3,6 +3,8 @@
   --paper: #fff;
   --accent: #2563eb;
   --muted: #5f6570;
+  --edge: #1d1b1924; /* a hair line, and a soft shadow lifts it off the page */
+  --lift: 0 1px 2px #0000001f, 0 6px 20px #00000026;
   font-family: system-ui, 'Segoe UI', sans-serif;
   font-size: 14px;
 }
@@ -38,8 +40,9 @@ body.couch {
 }
 
 .bubble {
+  box-shadow: var(--lift);
   position: absolute;
-  bottom: 110px; /* just over his head, growing upwards */
+  bottom: 122px; /* over his head with room for a hat, growing upwards */
   left: 50%;
   translate: -50%;
   width: max-content;
@@ -47,14 +50,64 @@ body.couch {
   padding: 6px 9px;
   background: var(--paper);
   color: var(--ink);
-  border: 2px solid var(--ink);
-  border-radius: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
   font-size: 12.5px;
   line-height: 1.3;
-  max-height: 96px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  max-height: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   z-index: 1;
+}
+
+/* The chat or a card stands on one side: your words go to the other one. */
+body.beside .bubble {
+  left: 78px;
+  translate: 0;
+  max-width: 156px;
+}
+
+body.beside.chat-right .bubble {
+  left: auto;
+  right: 78px;
+}
+
+#line {
+  min-height: 0;
+  max-height: 4lh; /* whole lines only */
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+}
+
+/* With buttons there is room for two lines: whole ones, and three dots. */
+.bubble:has(#chips:not([hidden])) #line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+#chips {
+  flex: none;
+  display: flex;
+  gap: 5px;
+}
+
+#chips button {
+  font: 600 12px/1.2 system-ui;
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#chips button:hover {
+  background: #e8edf5;
 }
 
 
@@ -70,16 +123,29 @@ body.couch {
 .tools {
   position: absolute;
   left: 164px;
-  top: 106px;
+  top: 112px;
   display: grid;
+  grid-template-columns: 26px 26px;
   gap: 6px;
   opacity: 0;
+  pointer-events: none; /* what nobody sees must not take a click */
   transition: opacity 0.15s;
 }
 
 body.near .tools,
 .tools:focus-within {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* The chat is on that side: his buttons go to the other one. */
+body.chat-right .tools {
+  left: 18px;
+}
+
+/* Stop only while there is something to stop. */
+body:not(.busy) #halt {
+  display: none;
 }
 
 /* Walking or crawling he fills the window: no buttons on his face. */
@@ -88,12 +154,13 @@ body.away .tools {
 }
 
 .tools button {
+  box-shadow: var(--lift);
   width: 26px;
   height: 26px;
   padding: 0;
   display: grid;
   place-items: center;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 50%;
   background: var(--paper);
   color: var(--ink);
@@ -107,7 +174,7 @@ body.away .tools {
 }
 
 
-/* ---------- dialogue: comic balloons on glass ---------- */
+/* ---------- dialogue: balloons on glass ---------- */
 
 body.talk {
   margin: 0;
@@ -124,11 +191,13 @@ body.talk {
 
 .log {
   list-style: none;
-  margin: 0 -22px; /* room for the tails, which overflow would cut off */
+  scroll-padding-top: 28px; /* the top fades out */
+  margin: 0 -22px; /* room for the shadows, which overflow would cut off */
   padding: 24px 24px 4px;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: #8888 transparent;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -140,11 +209,12 @@ body.talk {
 }
 
 .msg {
+  box-shadow: var(--lift);
   position: relative;
   flex: none;
   max-width: 88%;
   padding: 8px 13px;
-  border: 2.5px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 18px;
   background: #fff;
   font-size: 14px;
@@ -173,7 +243,7 @@ body.talk {
 
 .you {
   align-self: flex-start;
-  background: #cfe3ff;
+  background: #e8effd;
   transform-origin: bottom left;
 }
 
@@ -185,48 +255,9 @@ body.right .you {
   align-self: flex-end;
 }
 
-/* The tail: an ink triangle with a white one on top, only on the newest balloon, toward his head. */
-.msg:last-child:not(.you)::before,
-.msg:last-child:not(.you)::after {
-  content: '';
-  position: absolute;
-  right: -20px;
-  bottom: 10px;
-  width: 22px;
-  height: 20px;
-  background: var(--ink);
-  clip-path: polygon(0 0, 100% 78%, 0 72%);
-}
-
-.msg:last-child:not(.you)::after {
-  right: -13px;
-  bottom: 13.5px;
-  width: 17px;
-  height: 13px;
-  background: inherit;
-}
-
-body.right .msg:last-child:not(.you)::before {
-  right: auto;
-  left: -20px;
-  scale: -1 1;
-}
-
-body.right .msg:last-child:not(.you)::after {
-  right: auto;
-  left: -13px;
-  scale: -1 1;
-}
-
-body.no-tail .msg::before,
-body.no-tail .msg::after {
-  display: none;
-}
-
-/* what he is doing: a comic caption box */
+/* what he is doing */
 .steps {
-  border-radius: 4px;
-  background: #fff7c2;
+  background: #fff;
   font-size: 13px;
   padding: 6px 12px;
 }
@@ -336,7 +367,7 @@ body.quiet .msg:not(:last-child, .open, .card) {
   font: inherit;
   font-weight: 600;
   padding: 4px 12px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 999px;
   background: #fff;
   color: var(--ink);
@@ -357,14 +388,14 @@ body.quiet .msg:not(:last-child, .open, .card) {
 }
 
 .msg.open {
-  border-width: 4px;
+  outline: 2px solid var(--accent);
 }
 
 .msg .shot {
   display: block;
   width: 100%;
   margin-top: 8px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 8px;
 }
 
@@ -415,7 +446,7 @@ body.quiet .msg:not(:last-child, .open, .card) {
   display: inline-block;
   margin-right: 6px;
   padding: 0 6px;
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 999px;
   font-size: 11px;
 }
@@ -435,7 +466,7 @@ body.quiet .msg:not(:last-child, .open, .card) {
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   margin-bottom: 6px;
 }
@@ -448,12 +479,13 @@ body.quiet .msg:not(:last-child, .open, .card) {
 }
 
 .ask {
+  box-shadow: var(--lift);
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 5px 4px 14px;
-  border: 2.5px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 999px;
   background: #fff;
 }
@@ -485,6 +517,15 @@ body.quiet .msg:not(:last-child, .open, .card) {
   cursor: pointer;
   display: grid;
   place-items: center;
+}
+
+#confirm pre {
+  max-height: 180px;
+  margin: 6px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.4 Consolas, monospace;
 }
 
 .ask #stop {
@@ -524,7 +565,7 @@ body.devices {
 .dev-head button {
   -webkit-app-region: no-drag;
   font: inherit;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: #fff;
   padding: 2px 8px;
@@ -541,7 +582,7 @@ body.devices {
 }
 
 .tile {
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   background: #fff;
   padding: 6px;
@@ -608,7 +649,7 @@ body.page h1 {
 body.page button {
   font: inherit;
   padding: 6px 14px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: #fff;
   cursor: pointer;
@@ -626,7 +667,7 @@ body.page button:disabled {
 }
 
 body.page fieldset {
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   margin: 12px 0;
 }
@@ -650,13 +691,24 @@ body.page fieldset label {
   min-width: 200px;
   font: inherit;
   padding: 6px 8px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 6px;
 }
 
-.question {
-  font-size: 18px;
-  font-weight: 700;
+/* A small screen: the way on is always in sight, on its own strip so that it covers no half lines. */
+.go {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: var(--paper);
+}
+
+/* The room above and on the left is for him: he stands next to the button and talks. */
+.try {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 70px 0 20px 110px;
 }
 
 progress {
@@ -688,15 +740,8 @@ table.privacy th {
   box-sizing: border-box;
   font: inherit;
   padding: 6px 8px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--edge);
   border-radius: 6px;
-}
-
-.bubble {
-  max-height: none;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
 }
 
 @media (prefers-reduced-motion: reduce) {

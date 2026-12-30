@@ -1,8 +1,17 @@
+// The part that really touches Windows. TypeScript cannot reach the buttons of other programs, but C# can.
+// So the long text below is C#, wrapped in PowerShell. It is started once and kept running, and we send it one line at a time.
+//
+// You do not have to read the C#. Read from "let psProc" down: how to start another program, talk to it, and survive its crash.
+//   runPs   send one line, get the answer
+//   stack   all open windows, the front one first
+//   BgPress, BgType, BgKeys   (in the C#) press and type without taking your mouse, in a window behind yours
+//
 // Screen, cursor, keyboard, and window control: persistent DPI-aware Win32+UIA PowerShell worker. Clicking and typing live in hands.ts.
 import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chromium } from 'playwright-core';
-import { ids, ref, ToolError, type Item, type Tool } from './rt';
+import { ids, ToolError, type Item, type Tool } from './rt';
+import { isMoneyPage, isPrivateName, minus, secretsIn, type Box } from '../private';
+import { isVault } from '../policy';
 import { KEY_VK, MOD_VK, parseKeys } from './ui-math';
 
 // Win32 + UIAutomation preamble compiled once per persistent PowerShell worker.
@@ -145,6 +154,79 @@ public static class CouchWin32 {
       rows.Add(h.ToInt64() + "\\t" + ProcOf(pid) + "\\t" + (IsIconic(h) ? "1" : "0") + "\\t" + title);
       return true;
     }, IntPtr.Zero);
+    for (int i = 0; i < rows.Count; i++) { var f = rows[i].Split('\\t'); rows[i] = f[0] + "\\t" + f[1] + "\\t" + f[2] + "\\t" + Inner(long.Parse(f[0]), f[1]) + "\\t" + f[3]; }
+    return string.Join("\\n", rows);
+  }
+
+  // The full name of a browser window. Chrome says only there that it is an Incognito window. "?" = could not be found out.
+  static readonly Dictionary<string, string> inner = new Dictionary<string, string>();
+  static readonly HashSet<string> Chromium = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "chrome", "msedge", "brave", "opera", "vivaldi", "arc" };
+  static string Inner(long hwnd, string proc) {
+    if (!Chromium.Contains(proc)) return "";
+    string key = hwnd + "/" + PidOf(new IntPtr(hwnd)), name;
+    if (inner.TryGetValue(key, out name)) return name; // a window never changes from one kind to the other
+    for (int i = 0; i < 3; i++) {
+      if (i > 0) System.Threading.Thread.Sleep(120);
+      try {
+        var el = AutomationElement.FromHandle(new IntPtr(hwnd)).FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "BrowserRootView"));
+        if (el != null && Clean(el.Current.Name).Length > 0) return inner[key] = Clean(el.Current.Name);
+      } catch {}
+    }
+    return "?";
+  }
+
+  [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr h, int n);
+  // Every window you can see, from the top down: where it is, and whether it hides what is under it.
+  public static string Places(int ownPid) {
+    InitDpi(); var rows = new List<string>();
+    EnumWindows((h, _) => {
+      if (!IsWindowVisible(h) || IsIconic(h) || PidOf(h) == ownPid) return true;
+      int cloaked = 0; DwmGetWindowAttribute(h, 14, out cloaked, 4); if (cloaked != 0) return true;
+      RECT r; GetWindowRect(h, out r); if (r.R - r.L < 2 || r.B - r.T < 2) return true;
+      bool solid = (GetWindowLongPtr(h, -20).ToInt64() & 0x80020) == 0 && GetWindowTextLength(h) > 0; // layered or click-through ones may be see-through
+      rows.Add(h.ToInt64() + "\\t" + r.L + "\\t" + r.T + "\\t" + (r.R - r.L) + "\\t" + (r.B - r.T) + "\\t" + (solid ? "1" : "0"));
+      return true;
+    }, IntPtr.Zero);
+    return string.Join("\\n", rows);
+  }
+
+  static AutomationElementCollection Written(long hwnd) {
+    var cr = new CacheRequest(); cr.Add(AutomationElement.NameProperty); cr.Add(AutomationElement.ControlTypeProperty); cr.Add(AutomationElement.BoundingRectangleProperty); cr.Add(AutomationElement.IsPasswordProperty);
+    using (cr.Activate()) return Root(hwnd).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+  }
+  static bool Holds(AutomationElement el) { var t = el.Cached.ControlType; return t == ControlType.Document || t == ControlType.Edit; }
+  // All the text a window shows, to look for numbers that must not leave this PC.
+  public static string Texts(long hwnd) {
+    var sb = new StringBuilder();
+    foreach (AutomationElement el in Written(hwnd)) {
+      if (sb.Length > 300000) break;
+      if (el.Cached.IsPassword) continue;
+      sb.Append(el.Cached.Name).Append('\\n');
+      object p; if (Holds(el)) try { if (el.TryGetCurrentPattern(TextPattern.Pattern, out p)) sb.Append(((TextPattern)p).DocumentRange.GetText(100000)).Append('\\n'); else if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) sb.Append(((ValuePattern)p).Current.Value).Append('\\n'); } catch {}
+    }
+    return Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
+  }
+  // Where these texts stand on the screen.
+  public static string Spots(long hwnd, string[] finds) {
+    var rows = new List<string>();
+    Action<System.Windows.Rect> add = r => { if (!r.IsEmpty && r.Width > 0) rows.Add((int)r.X + "\\t" + (int)r.Y + "\\t" + (int)r.Width + "\\t" + (int)r.Height); };
+    foreach (AutomationElement el in Written(hwnd)) {
+      object p; bool text = false;
+      if (Holds(el)) try {
+        if (el.TryGetCurrentPattern(TextPattern.Pattern, out p)) {
+          text = true; var all = ((TextPattern)p).DocumentRange;
+          foreach (var f in finds) {
+            var left = all.Clone();
+            for (int i = 0; i < 20; i++) {
+              var hit = left.FindText(f, false, false); if (hit == null) break;
+              foreach (var r in hit.GetBoundingRectangles()) add(r);
+              left.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, hit, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
+            }
+          }
+        } else if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) foreach (var f in finds) if (((ValuePattern)p).Current.Value.Contains(f)) add(el.Cached.BoundingRectangle);
+      } catch {}
+      if (!text) foreach (var f in finds) if ((el.Cached.Name ?? "").Contains(f)) { add(el.Cached.BoundingRectangle); break; }
+    }
     return string.Join("\\n", rows);
   }
 
@@ -180,12 +262,22 @@ public static class CouchWin32 {
         try { object p; if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) val = Clean(((ValuePattern)p).Current.Value); } catch {}
         if (val.Length > 300) val = val.Substring(0, 300);
       }
+      if (type == "CheckBox" || type == "RadioButton") val = OnOff(el);
       if (name.Length > 200) name = name.Substring(0, 200);
       els.Add(el);
       rows.Add(string.Join("\\t", new string[] { els.Count.ToString(), type, el.Cached.IsEnabled ? "1" : "0", (lastField != null ? Automation.Compare(lastField, el) : el.Cached.HasKeyboardFocus) ? "1" : "0", pw ? "1" : "0",
         ((int)r.X).ToString(), ((int)r.Y).ToString(), ((int)r.Width).ToString(), ((int)r.Height).ToString(), name, val }));
     }
     return string.Join("\\n", rows);
+  }
+
+  static string OnOff(AutomationElement el) {
+    object p;
+    try {
+      if (el.TryGetCurrentPattern(TogglePattern.Pattern, out p)) return ((TogglePattern)p).Current.ToggleState == ToggleState.On ? "on" : "off";
+      if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) return ((SelectionItemPattern)p).Current.IsSelected ? "on" : "off";
+    } catch {}
+    return "";
   }
 
   // Press one element from the last Snapshot. It must still be the same thing, and really be on top at that spot.
@@ -267,7 +359,10 @@ public static class CouchWin32 {
     if (Array.IndexOf(new[] { "ListItem", "TreeItem", "DataItem", "TabItem", "Button", "CheckBox", "RadioButton" }, type) < 0) return IntPtr.Zero;
     string kit = ""; try { kit = el.Current.FrameworkId; } catch {}
     if (kit != "Win32" && kit != "WinForm") return IntPtr.Zero;
+    // A pop-up or an open list is a window of its own: from the top window the click would land on what is behind it.
     var w = top;
+    try { for (var e = el; e != null; e = TreeWalker.RawViewWalker.GetParent(e)) { int own = e.Current.NativeWindowHandle; if (own != 0) { w = new IntPtr(own); break; } } } catch {}
+    if (w != top && (type == "Button" || type == "CheckBox" || type == "RadioButton") && el.Current.NativeWindowHandle != 0) return w;
     for (int i = 0; i < 20; i++) { var p = new POINT { X = x, Y = y }; ScreenToClient(w, ref p); var c = ChildWindowFromPointEx(w, p, 1); if (c == IntPtr.Zero || c == w) break; w = c; }
     return w == top ? IntPtr.Zero : w;
   }
@@ -285,10 +380,21 @@ public static class CouchWin32 {
   [StructLayout(LayoutKind.Sequential)] struct LASTINPUT { public uint size; public uint time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
   // Milliseconds since the user last touched the mouse or the keyboard.
-  static int Idle() { var i = new LASTINPUT { size = 8 }; return GetLastInputInfo(ref i) ? unchecked(Environment.TickCount - (int)i.time) : 0; }
+  public static int Idle() { var i = new LASTINPUT { size = 8 }; return GetLastInputInfo(ref i) ? unchecked(Environment.TickCount - (int)i.time) : 0; }
 
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-  static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
+  // The main mouse button is down, or was since the last question: a short click falls between two questions. 23 = left and right are swapped.
+  public static bool Clicked() { return (GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) & 0x8001) != 0; }
+  // The place of this window when it has no title bar: x, y, width, height. A film, a game or slides cover a whole screen that way. The desktop does too, but is none of them.
+  public static string Bare(IntPtr h) {
+    RECT r; var name = new StringBuilder(64); GetClassName(h, name, 64);
+    if (h == IntPtr.Zero || name.ToString() == "Progman" || name.ToString() == "WorkerW" || (GetWindowLong(h, -16) & 0xC00000) == 0xC00000 || !GetWindowRect(h, out r)) return "";
+    return r.L + " " + r.T + " " + (r.R - r.L) + " " + (r.B - r.T);
+  }
+  // The control under a point of the screen: x, y, width, height.
+  public static string At(int x, int y) { var r = AutomationElement.FromPoint(new System.Windows.Point(x, y)).Current.BoundingRectangle; return r.IsEmpty ? "" : (int)r.X + " " + (int)r.Y + " " + (int)r.Width + " " + (int)r.Height; }
+  public static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
   static int pressed = -100000;
   // A window that comes forward within a moment of a key or a mouse button is the doing of the user. That one is left alone.
   public static bool Theirs() {
@@ -306,6 +412,7 @@ public static class CouchWin32 {
     // Two windows of one browser share a single "active" mark. Take it in a gap of the user's typing, and give it back at once.
     bool shared = user != IntPtr.Zero && user != target && PidOf(user) == PidOf(target) && IsEngine(user);
     if (shared && !HandsOff(400, 4000)) return "busy";
+    if (Astray(target)) return "changed";
     string r = act();
     if (shared) { Nap(120); Pretend(user); }
     if (user == IntPtr.Zero || user == target) { Nap(150); return r; }
@@ -396,11 +503,23 @@ public static class CouchWin32 {
   // An engine takes keys only while it believes it is the active window. Telling it so moves nothing on the screen.
   static void Pretend(IntPtr w) { PostMessage(w, 6, new IntPtr(1), IntPtr.Zero); PostMessage(w, 7, IntPtr.Zero, IntPtr.Zero); }
 
+  [DllImport("user32.dll")] static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  // An old app on a scaled screen counts in its own, bigger pixels. A click sent in ours lands on the row above or below.
+  static POINT Inside(IntPtr w, int x, int y) {
+    var p = new POINT { X = x, Y = y }; IntPtr was = IntPtr.Zero;
+    try { PhysicalToLogicalPointForPerMonitorDPI(w, ref p); was = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(w)); } catch {}
+    ScreenToClient(w, ref p);
+    if (was != IntPtr.Zero) SetThreadDpiAwarenessContext(was);
+    return p;
+  }
+
   static IntPtr Pt(int x, int y) { return new IntPtr((y << 16) | (x & 0xffff)); }
   static void PostClick(IntPtr w, int x, int y, string btn, bool engine = true) {
     // Two clicks close together in time and place count as a double click.
     if (clickAt == w && Math.Abs(clickPt.X - x) < 10 && Math.Abs(clickPt.Y - y) < 10) Nap(Math.Max(0, 650 - (Environment.TickCount - clickTime)));
-    var p = new POINT { X = x, Y = y }; ScreenToClient(w, ref p); var at = Pt(p.X, p.Y);
+    var p = Inside(w, x, y); var at = Pt(p.X, p.Y);
     uint down = btn == "right" ? 0x204u : 0x201u; var held = new IntPtr(btn == "right" ? 2 : 1);
     if (engine) Pretend(w);
     PostMessage(w, 0x200, IntPtr.Zero, at); PostMessage(w, down, held, at); PostMessage(w, down + 1, IntPtr.Zero, at);
@@ -427,6 +546,7 @@ public static class CouchWin32 {
     try { r = el.Current.BoundingRectangle; now = Clean(el.Current.Name); if (now.Length == 0) now = Clean(el.Current.HelpText); type = TypeOf(el.Current.ControlType); } catch { return "gone"; }
     if (now.Length > 200) now = now.Substring(0, 200);
     if (now != name) return "changed";
+    try { if (!el.Current.IsEnabled) return "disabled"; } catch { return "gone"; }
     return r.IsEmpty || r.Width < 1 ? "gone" : "";
   }
 
@@ -456,10 +576,45 @@ public static class CouchWin32 {
       if (type == "Document") return "ok"; // the middle of a page could be any link
       if (eng != IntPtr.Zero) { PostClick(eng, x, y, btn); return "ok"; }
       var own = Classic(top, el, type, x, y);
-      if (own != IntPtr.Zero) { PostClick(own, x, y, btn, false); return "ok"; }
+      if (own != IntPtr.Zero) {
+        // Windows can be wrong about where a row is. So: is the right one chosen now? The wrong row is the wrong person.
+        object sp; var row = btn == "left" && type != "RadioButton" && el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp) ? (SelectionItemPattern)sp : null;
+        PostClick(own, x, y, btn, false);
+        if (row == null) return "ok";
+        try {
+          // Only choosing it is not enough: many apps open a chat at the click. So click again, corrected by how far it was off.
+          for (int again = 0; ; again++) {
+            for (int i = 0; i < 6; i++) { Nap(40); if (row.Current.IsSelected) return "ok"; }
+            if (again == 3) return "missed";
+            object lp; var list = row.Current.SelectionContainer;
+            if (list == null || !list.TryGetCurrentPattern(SelectionPattern.Pattern, out lp)) return "missed";
+            var got = ((SelectionPattern)lp).Current.GetSelection(); if (got.Length != 1) return "missed";
+            var a = el.Current.BoundingRectangle; var b = got[0].Current.BoundingRectangle;
+            x += (int)(a.X - b.X); y += (int)Math.Round(a.Y - b.Y);
+            PostClick(own, x, y, btn, false);
+          }
+        } catch { return "ok"; } // the list went away: the click worked
+      }
       if (btn != "left") return "front";
       return type == "Edit" || Pattern(el, type) ? "ok" : "front";
     });
+  }
+
+  // Letters typed into a drop-down jump from entry to entry. So the entry is chosen by its name. "" = not that kind of box.
+  static string Choose(AutomationElement box, string text) {
+    object p; if (!box.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) return "";
+    var open = (ExpandCollapsePattern)p; string want = text.Trim();
+    // Windows often answers the opening only after two seconds, but the entries are there at once.
+    try { System.Threading.Tasks.Task.Run(() => open.Expand()).Wait(200); } catch {}
+    AutomationElement hit = null;
+    for (int n = 0; n < 8 && hit == null; n++, Nap(60)) foreach (AutomationElement i in box.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
+      if (string.Equals(Clean(i.Current.Name), want, StringComparison.OrdinalIgnoreCase)) { hit = i; break; }
+    bool did = false;
+    if (hit != null && hit.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) try { ((SelectionItemPattern)p).Select(); did = true; } catch {}
+    try { System.Threading.Tasks.Task.Run(() => open.Collapse()).Wait(200); } catch {}
+    if (!did) return "nochoice";
+    Nap(60); string now = ValueOf(box);
+    return now == null || string.Equals(now.Trim(), want, StringComparison.OrdinalIgnoreCase) ? "ok" : "nochoice";
   }
 
   public static string BgType(long hwnd, int id, string name, string text, bool clear) {
@@ -478,6 +633,11 @@ public static class CouchWin32 {
         for (int i = 0; i < rows.Length; i++) { if (i > 0) PostKey(eng, new ushort[] { 0x10 }, 0x0D); PostChars(eng, rows[i]); }
       } else {
         object p; bool set = false;
+        if (TypeOf(el.Current.ControlType) == "ComboBox") {
+          string chose = Choose(el, text);
+          bool fixedList = !el.TryGetCurrentPattern(ValuePattern.Pattern, out p) || ((ValuePattern)p).Current.IsReadOnly || el.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)) == null;
+          if (chose == "ok" || (chose == "nochoice" && fixedList)) return chose;
+        }
         if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) {
           string all = (clear || string.IsNullOrEmpty(old) ? "" : old) + text;
           try { ((ValuePattern)p).SetValue(all.Replace("\\r", "").Replace("\\n", "\\r\\n")); set = true; } catch {}
@@ -518,12 +678,73 @@ public static class CouchWin32 {
     lastField = null; return Quietly(top, () => { PostClick(eng, x, y, "left"); return "ok"; });
   }
 
+  // ---------- browser tabs ----------
+
+  static readonly Dictionary<string, AutomationElement> tabEls = new Dictionary<string, AutomationElement>();
+  // The tabs and the address bar belong to the browser itself. The page is left out: it can draw tabs and text boxes of its own.
+  static void Frame(AutomationElement at, int depth, List<AutomationElement> tabs, ref AutomationElement bar) {
+    if (depth > 16) return;
+    foreach (AutomationElement el in at.FindAll(TreeScope.Children, Condition.TrueCondition)) {
+      var type = el.Cached.ControlType;
+      if (type == ControlType.Document) continue;
+      if (type == ControlType.TabItem) { tabs.Add(el); continue; }
+      if (bar == null && (el.Cached.ClassName.StartsWith("Omnibox") || el.Cached.AutomationId == "urlbar-input") && (type == ControlType.Edit || type == ControlType.ComboBox)) { bar = el; continue; }
+      Frame(el, depth + 1, tabs, ref bar);
+    }
+  }
+  static List<AutomationElement> Frame(long hwnd, out AutomationElement bar) {
+    var tabs = new List<AutomationElement>(); bar = null;
+    var cr = new CacheRequest(); cr.Add(AutomationElement.ControlTypeProperty); cr.Add(AutomationElement.ClassNameProperty); cr.Add(AutomationElement.AutomationIdProperty); cr.Add(AutomationElement.NameProperty);
+    using (cr.Activate()) Frame(AutomationElement.FromHandle(new IntPtr(hwnd)), 0, tabs, ref bar);
+    return tabs;
+  }
+  static bool IsOn(AutomationElement tab) { try { object p; return tab.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p) && ((SelectionItemPattern)p).Current.IsSelected; } catch { return false; } }
+
+  // One line for each tab: window, is it the one you see, id, title. A window without tabs (a website installed as an app) has no id.
+  public static string Tabs(long[] windows) {
+    var rows = new List<string>(); tabEls.Clear();
+    foreach (long hwnd in windows) {
+      var tabs = new List<AutomationElement>(); AutomationElement bar;
+      // A window that is just being opened shows no tabs for a moment.
+      for (int i = 0; i < 3 && tabs.Count == 0; i++) { if (i > 0) Nap(150); try { tabs = Frame(hwnd, out bar); } catch {} }
+      foreach (var t in tabs) {
+        string id = string.Join(".", Array.ConvertAll(t.GetRuntimeId(), n => n.ToString())); tabEls[id] = t;
+        rows.Add(hwnd + "\\t" + (IsOn(t) ? "1" : "0") + "\\t" + id + "\\t" + Clean(t.Cached.Name));
+      }
+      if (tabs.Count == 0) { var sb = new StringBuilder(300); GetWindowText(new IntPtr(hwnd), sb, sb.Capacity); rows.Add(hwnd + "\\t1\\t\\t" + Clean(sb.ToString())); }
+    }
+    return string.Join("\\n", rows);
+  }
+  // The tab he works in. The user can switch at any moment, so this is asked again right before every press.
+  static string hisTab = ""; static IntPtr hisWindow;
+  public static bool Keep(long hwnd, string id) { hisWindow = new IntPtr(hwnd); hisTab = id; return OnTab(id); }
+  static bool Astray(IntPtr w) { return hisTab.Length > 0 && w == hisWindow && !OnTab(hisTab); }
+  public static bool OnTab(string id) { AutomationElement t; return tabEls.TryGetValue(id, out t) && IsOn(t); }
+  // Show this tab in its window. The window itself stays where it is.
+  public static bool PickTab(string id) {
+    AutomationElement t; object p;
+    if (!tabEls.TryGetValue(id, out t)) return false;
+    try { if (!t.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) return false; ((SelectionItemPattern)p).Select(); } catch { return false; }
+    for (int i = 0; i < 20; i++) { if (IsOn(t)) return true; Nap(50); }
+    return false;
+  }
+  // What the address bar says. Empty = it cannot be read.
+  public static string Address(long hwnd) { AutomationElement bar; Frame(hwnd, out bar); return bar == null ? "" : Clean(ValueOf(bar)); }
+  // Send the tab that is showing to another address. Only for addresses that our own code made.
+  public static bool Steer(long hwnd, string url) {
+    AutomationElement bar; object p; Frame(hwnd, out bar);
+    if (bar == null || !bar.TryGetCurrentPattern(ValuePattern.Pattern, out p)) return false;
+    bar.SetFocus(); ((ValuePattern)p).SetValue(url); Nap(100);
+    var h = new IntPtr(hwnd); Pretend(h); Nap(60); PostKey(h, new ushort[0], 0x0D);
+    return true;
+  }
+
   // The last resort: wait until the user does nothing, not even moving the mouse, take the front for a moment, and put everything back.
   static string Borrow(long hwnd, Func<string> act) {
     if (!HandsOff(1500, 10000)) return "busy";
     var user = GetForegroundWindow(); POINT c; GetCursorPos(out c);
     if (!FocusHandle(hwnd)) return "nofocus";
-    try { return act(); }
+    try { return Astray(new IntPtr(hwnd)) ? "changed" : act(); }
     finally { Nap(150); SetCursorPos(c.X, c.Y); if (user != IntPtr.Zero && user != new IntPtr(hwnd)) { FocusHandle(user.ToInt64()); Under(new IntPtr(hwnd), user); } }
   }
   public static string HardPress(long hwnd, int id, string name, string btn) { return Borrow(hwnd, () => PressEl(hwnd, id, name, btn)); }
@@ -600,9 +821,9 @@ function ensurePs(): ChildProcessWithoutNullStreams {
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', boot], { windowsHide: true });
   p.stdin.on('error', () => undefined); // the worker died: its exit handler reports it
   p.stdin.write(`${Buffer.from(WIN32_HEAD, 'utf8').toString('base64')}\n`);
-  p.stdout.on('data', (d: Buffer) => {
+  p.stdout.setEncoding('utf8').on('data', (d: string) => {
     if (psProc !== p) return; // a killed one has nothing to say to the request of the next one
-    psBuf += d.toString('utf8');
+    psBuf += d;
     let nl: number;
     while ((nl = psBuf.indexOf('\n')) >= 0) {
       const line = psBuf.slice(0, nl).trim();
@@ -617,28 +838,37 @@ function ensurePs(): ChildProcessWithoutNullStreams {
       }
     }
   });
-  p.on('exit', () => {
+  const gone = () => {
     if (psProc !== p) return;
     if (psPending) {
       const cur = psPending; psPending = null; clearTimeout(cur.timer);
       cur.rej(new Error('ps-worker-exited'));
     }
     psProc = null;
-  });
+  };
+  p.on('exit', gone);
+  p.on('error', gone); // Windows did not let it start: without this the whole app falls over
   psProc = p;
   return p;
 }
 
 /** Run a PowerShell snippet against the persistent Win32 worker (< 15 ms after warm-up). */
-export const runPs = (script: string, timeout = 8000): Promise<string> => {
+export const runPs = (script: string, timeout = 8000, signal?: AbortSignal): Promise<string> => {
   const job = psQueue.then(
     () =>
       new Promise<string>((res, rej) => {
+        if (signal?.aborted) return rej(new Error('ps-cut'));
         const p = ensurePs();
-        const timer = setTimeout(() => {
-          if (psPending) { psPending = null; killPs(); ensurePs(); rej(new Error('ps-timeout')); } // the new one starts with Heal()
-        }, timeout);
-        psPending = { res, rej, timer };
+        const end = (why: string) => {
+          if (psPending !== mine) return;
+          psPending = null; clearTimeout(timer); killPs(); ensurePs(); rej(new Error(why)); // the new one starts with Heal()
+        };
+        const timer = setTimeout(() => end('ps-timeout'), timeout);
+        // Stop, while it waits for a quiet moment to press something: it must not press any more.
+        const cut = () => end('ps-cut');
+        signal?.addEventListener('abort', cut, { once: true });
+        const mine = { res: (v: string) => (signal?.removeEventListener('abort', cut), res(v)), rej: (e: Error) => (signal?.removeEventListener('abort', cut), rej(e)), timer };
+        psPending = mine;
         p.stdin.write(`${Buffer.from(script, 'utf8').toString('base64')}\n`);
       }),
   );
@@ -647,78 +877,96 @@ export const runPs = (script: string, timeout = 8000): Promise<string> => {
 };
 
 /** Text for a PowerShell command. Always this, never quotes: PowerShell also ends a string at a curly quote. */
+/** Is this key down right now? */
+export const keyDown = async (vk: number) => (await runPs(`[CouchWin32]::Down(${vk})`)) === 'True';
+
 export const b64 = (s: string) => `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(s, 'utf8').toString('base64')}'))`;
 export const lines = (s: string) => s.split(/\r?\n/).filter(Boolean).map((l) => l.replace(/\r$/, '').split('\t'));
 
-export type Win = { hwnd: number; app: string; min: boolean; title: string };
+/** hidden = private window or banking page. He may close it or put it away, but nothing in it goes to the brain. */
+export type Win = { hwnd: number; app: string; min: boolean; title: string; hidden?: 'private' | 'bank' };
+const COVER = { private: 'a private window', bank: 'a banking page' };
 /** Open windows front to back, without his own: after typing to him, his dialogue is the one in front. */
 export async function stack(): Promise<Win[]> {
-  return lines(await runPs(`[CouchWin32]::Stack(${process.pid})`)).map(([h, app = '', min, ...t]) => ({ hwnd: Number(h), app, min: min === '1', title: t.join(' ') }));
+  return lines(await runPs(`[CouchWin32]::Stack(${process.pid})`)).map(([h, app = '', min, inner = '', ...t]) => {
+    const title = t.join(' ');
+    // A browser that does not tell which kind of window it is: private, to be safe.
+    const hidden = BROWSER.test(app) && (inner === '?' || isPrivateName(inner) || isPrivateName(title)) ? 'private' : BROWSER.test(app) && isMoneyPage(title) ? 'bank' : undefined;
+    return { hwnd: Number(h), app, min: min === '1', title: hidden ? COVER[hidden] : title, hidden };
+  });
 }
 export const front = (rows: Win[]) => rows.find((r) => !r.min);
+
+export const BROWSER = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc)$/i;
+/** id is empty for a website that is installed as an app: a window without tabs. on = the tab you see in that window. */
+export type Tab = { hwnd: number; on: boolean; id: string; title: string; woken?: boolean }; // woken = its window was minimised
+/** Every tab of these windows, or of all browser windows. Titles only: Windows does not tell the address of a tab that is not showing. */
+export async function tabs(windows?: number[]): Promise<Tab[]> {
+  const from = windows ?? (await stack()).filter((w) => BROWSER.test(w.app) && w.hidden !== 'private').map((w) => w.hwnd);
+  if (!from.length) return [];
+  return lines(await runPs(`[CouchWin32]::Tabs([long[]]@(${from.join(',')}))`, 15_000)).map(([h, on, id = '', ...t]) => ({ hwnd: Number(h), on: on === '1', id, title: t.join(' ') }));
+}
+const tabCall = async (method: 'OnTab' | 'PickTab', id: string) => /^[\d.-]+$/.test(id) && (await runPs(`[CouchWin32]::${method}('${id}')`)) === 'True';
+export const onTab = (id: string) => tabCall('OnTab', id);
+export const pickTab = (id: string) => tabCall('PickTab', id);
+/** Boxes of the screen that must not be in a picture for the brain, in real pixels: private windows, banking pages, password managers, and secret numbers in the rest. */
+export async function secretBoxes(only?: number): Promise<Box[]> {
+  const wins = new Map((await stack()).map((w) => [w.hwnd, w]));
+  const places = lines(await runPs(`[CouchWin32]::Places(${process.pid})`)).map(([h, x, y, width, height, solid]) => ({ hwnd: Number(h), solid: solid === '1', box: { x: Number(x), y: Number(y), width: Number(width), height: Number(height) } }));
+  const out: Box[] = [];
+  const above: Box[] = [];
+  let read = 0;
+  for (const p of places) {
+    const w = wins.get(p.hwnd);
+    let open = [p.box];
+    if (!only) for (const a of above) open = open.flatMap((b) => minus(b, a));
+    if (p.solid) above.push(p.box);
+    if (!w || !open.length || (only && only !== p.hwnd)) continue;
+    if (w.hidden || isVault(w.app) || (BROWSER.test(w.app) && isMoneyPage('', await addressOf(w.hwnd).catch(() => 'bank.com')))) {
+      out.push(...open);
+      continue;
+    }
+    if (++read > 3) continue; // shortcut: numbers are looked for in the three top windows, each costs time. Raise it when he looks at more
+    const text = Buffer.from(await runPs(`[CouchWin32]::Texts(${w.hwnd})`, 6000).catch(() => '!'), 'base64').toString('utf8');
+    const finds = secretsIn(text).slice(0, 40);
+    // Not readable in time, or something is in there and nobody can say where: all of the window.
+    const spots = finds.length ? lines(await runPs(`[CouchWin32]::Spots(${w.hwnd}, @(${finds.map((f) => b64(f.value)).join(', ')}))`, 6000).catch(() => '')) : [];
+    if (!text || (finds.length && !spots.length)) out.push(...open);
+    out.push(...spots.map(([x, y, width, height]) => ({ x: Number(x) - 3, y: Number(y) - 2, width: Number(width) + 6, height: Number(height) + 4 })));
+  }
+  return out;
+}
+export const addressOf = (hwnd: number) => runPs(`[CouchWin32]::Address(${hwnd})`);
+export const steer = async (hwnd: number, url: string) => (await runPs(`[CouchWin32]::Steer(${hwnd}, ${b64(url)})`)) === 'True';
+/** Edge hides the tabs of a minimised window from us. Open it without bringing it forward, and wait for them. False = it has none. */
+export async function unfold(hwnd: number) {
+  await runPs(`[void][CouchWin32]::ShowWindow(${hwnd}, 4)`);
+  for (let i = 0; i < 8; i++) {
+    if ((await tabs([hwnd])).some((t) => t.id)) return true;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
+export const fold = (hwnd: number) => runPs(`[void][CouchWin32]::ShowWindow(${hwnd}, 7)`);
+export const toFrontOf = async (hwnd: number) => (await runPs(`[CouchWin32]::FocusHandle(${hwnd})`)) === 'True';
 
 /** Keys and the wheel go to the window the user was working in. */
 async function toFront(): Promise<Win> {
   const top = front(await stack());
-  if (!top) throw new ToolError('No open window to do that in.');
-  if ((await runPs(`[CouchWin32]::FocusHandle(${top.hwnd})`)) !== 'True') throw new ToolError("Windows wouldn't switch to that window.");
+  if (!top) throw new ToolError('There is no open window for that. Please open one first.');
+  if ((await runPs(`[CouchWin32]::FocusHandle(${top.hwnd})`)) !== 'True') throw new ToolError("I couldn't bring that window up. Please click it in the taskbar.");
   return top;
-}
-
-// ponytail: optional CDP fast-path on localhost:9222 when user launches Chrome/Edge with --remote-debugging-port=9222.
-async function tryFocusCdpTab(query: string): Promise<string | null> {
-  try {
-    const browser = await chromium.connectOverCDP('http://localhost:9222', { timeout: 500 });
-    try {
-      const pages = browser.contexts().flatMap((c) => c.pages());
-      const q = query.toLowerCase();
-      const match = pages.find((p) => p.url().toLowerCase().includes(q));
-      if (match) {
-        await match.bringToFront();
-        return await match.title().catch(() => match.url());
-      }
-      for (const p of pages) {
-        const t = await p.title().catch(() => '');
-        if (t.toLowerCase().includes(q)) {
-          await p.bringToFront();
-          return t;
-        }
-      }
-      return null;
-    } finally {
-      await browser.close().catch(() => {});
-    }
-  } catch {
-    return null;
-  }
 }
 
 export const uiTools: Record<string, Tool<any>> = {
   'window.list': {
     async run() {
       const wins = (await stack()).slice(0, 9);
-      if (!wins.length) throw new ToolError('No open windows found.');
+      if (!wins.length) throw new ToolError('No windows are open right now.');
       const items: Item[] = ids(
         wins.map((w) => ({ kind: 'app' as const, title: w.title, detail: w.app, data: { hwnd: w.hwnd, title: w.title } })),
       );
       return { items, say: `${wins.length} open windows.` };
-    },
-  },
-  'window.focus': {
-    async run(a: { title?: string; ref?: string }, ctx) {
-      const item = a.ref ? ref(a.ref, ctx) : null;
-      const needle = (item ? String(item.data.title ?? item.title) : a.title ?? '').trim();
-      if (!needle) throw new ToolError('Which window should I switch to?');
-      const wins = await stack();
-      const q = needle.toLowerCase();
-      const itemHwnd = typeof item?.data.hwnd === 'number' ? item.data.hwnd : undefined;
-      const hit =
-        (itemHwnd ? wins.find((w) => w.hwnd === itemHwnd) : undefined) ??
-        wins.find((w) => w.title.toLowerCase().includes(q) || w.app.toLowerCase().includes(q));
-      const cdpTitle = hit ? null : await tryFocusCdpTab(needle);
-      if (!hit && !cdpTitle) throw new ToolError(`Couldn't find an open window matching "${needle}".`);
-      if (hit && (await runPs(`[CouchWin32]::FocusHandle(${hit.hwnd})`)) !== 'True') throw new ToolError("Windows wouldn't switch to that window.");
-      return { say: `Switched to ${cdpTitle ?? hit!.title}.` };
     },
   },
   'ui.scroll': {

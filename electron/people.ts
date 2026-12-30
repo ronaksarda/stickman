@@ -6,7 +6,7 @@ import { join } from 'node:path';
 export type Person = { name: string; mail?: string };
 const HEAD = `# Names Stick should get right: people, places, projects. One per line.
 # Add an email address after a comma and he can fill it in for you. Example:
-# Subramaniam, subramaniam@example.com
+# Mom, mom@example.com
 # Lines that start with # are ignored. Save the file, that is all.
 `;
 let file = '';
@@ -14,7 +14,8 @@ export const initPeople = (dir: string) => void (file = join(dir, 'people.txt'))
 
 export function parsePeople(text: string): Person[] {
   const out: Person[] = [];
-  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+  for (const row of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = row.slice(0, 300); // something huge pasted by mistake froze him for seconds at every request
     if (/^\s*(#|$)/.test(line)) continue;
     const mail = /[^\s,;<>]+@[^\s,;<>]+\.[^\s,;<>]+/.exec(line)?.[0];
     const name = line.replace(mail ?? '', '').replace(/[,;<>]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' ').slice(0, 49);

@@ -9,7 +9,6 @@ import {
   checkScheduledStep,
   clampValue,
   createConfirm,
-  dropConfirms,
   guardLanHost,
   guardPath,
   guardUrl,
@@ -33,14 +32,14 @@ const fakeDns = (map: Record<string, string[]>) => async (h: string) => {
 };
 
 describe('tool catalog tiers', () => {
-  it('every catalog tool has the tier the PRD gives it', () => {
+  it('every catalog tool has the tier it should have', () => {
     const expected: Record<string, number> = {
       'file.search': 0, 'file.read': 0, 'file.open': 1, 'file.reveal': 1, 'file.copy': 2, 'file.move': 2, 'file.undo': 1,
       'note.add': 1, 'web.find': 0, 'web.search': 0, 'web.read': 0, 'web.download': 2, 'web.open': 1,
       'media.search': 0, 'media.play': 1, 'media.control': 1, 'screen.dim': 1, 'screen.brightness': 1, 'screen.look': 2, 'app.launch': 1, 'system.volume': 1, 'system.lock': 1, 'system.sleep': 2, 'timer.set': 1, 'clipboard.copy': 1,
       'schedule.add': 1, 'schedule.list': 0, 'schedule.cancel': 1,
       'device.list': 0, 'device.status': 0, 'device.set': 1, 'device.scene': 1, 'device.discover': 0, 'device.add': 2, 'device.remove': 2,
-      'window.list': 0, 'window.focus': 1, 'ui.scroll': 1, 'ui.key': 1, 'dev.grep': 0, 'dev.run': 1, 'agent.do': 1, 'code.write': 1, 'code.change': 1, 'folder.open': 1, 'mail.draft': 1, 'folder.create': 1, 'shell.run': 2, 'file.delete': 2,
+      'window.list': 0, 'window.focus': 1, 'ui.scroll': 1, 'ui.key': 1, 'dev.grep': 0, 'dev.run': 1, 'agent.do': 1, 'code.write': 1, 'code.change': 1, 'folder.open': 1, 'mail.draft': 1, 'calendar.add': 1, 'folder.create': 1, 'folder.sort': 2, 'shell.run': 2, 'file.delete': 2,
     };
     expect(Object.fromEntries(Object.entries(catalog).map(([k, v]) => [k, v.tier]))).toEqual(expected);
   });
@@ -152,6 +151,9 @@ describe('web guard', () => {
     expect(() => useCap(dir, 'serp', 2, '2026-10-24')).toThrow('cap-serp');
     expect(() => useCap(dir, 'browser', 1, '2026-10-24')).not.toThrow();
     expect(() => useCap(dir, 'serp', 2, '2026-10-25')).not.toThrow(); // new day
+    writeFileSync(join(dir, 'caps.json'), '{"day":"2026-10-26","serp":"x"}'); // damaged: still a limit
+    useCap(dir, 'serp', 1, '2026-10-26');
+    expect(() => useCap(dir, 'serp', 1, '2026-10-26')).toThrow('cap-serp');
   });
 });
 
@@ -276,8 +278,6 @@ describe('confirms', () => {
     expect(takeConfirm('c2', 'req1', 'fp', 60_001)).toBe('expired');
     createConfirm('c3', 'req1', 'a.pdf|100', 0);
     expect(takeConfirm('c3', 'req1', 'a.pdf|999', 1)).toBe('changed'); // size changed since the plan
-    createConfirm('c4', 'req1', 'fp', 0);
-    dropConfirms(); // what a restart looks like: memory only
     expect(takeConfirm('c4', 'req1', 'fp', 1)).toBe('unknown');
   });
 });

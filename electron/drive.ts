@@ -1,3 +1,9 @@
+// Walking, being dragged, falling and crawling home. He is a small window without a frame, so "walking" means: move the window
+// a little, 60 times a second.
+//
+// Words used here:  pos = where he is,  vel = how fast he moves,  errand = walk somewhere, do something, walk home.
+// How the drawing looks while he moves is in src/stick.ts. Here is only where he is.
+
 import { screen, type BrowserWindow, type Point, type Rectangle } from 'electron';
 import type { Corner } from './settings';
 
@@ -24,6 +30,8 @@ export interface DriveDeps {
   /** at: where on that screen, as a share of the free room. Without it he stands in the corner. */
   home(): Home;
   reducedMotion(): boolean;
+  /** May he walk over the screen? */
+  roam(): boolean;
   onPhase(p: Phase): void;
   onMotion(m: Motion): void;
   say(text: string): void;
@@ -187,6 +195,7 @@ function finish(err?: Error) {
   if (s) err ? s.reject(err) : s.resolve();
 }
 
+// One small step of a walk. Runs 60 times a second until he has arrived.
 function tick() {
   if (!seg) return stopTimer();
   const now = Date.now();
@@ -206,7 +215,7 @@ function tick() {
     // The OS keeps refusing the move. Jump straight there.
     place(seg.p1);
     pos = { ...seg.p1 };
-    deps.say('Ugh, shortcut.');
+    deps.say('Taking a shortcut.');
     finish();
   }
 }
@@ -268,9 +277,7 @@ function setPhase(p: Phase) {
 /** Where he stands when he has nothing to do. His dialogue is placed from here, so it stays put while he walks. */
 export const homeBounds = (): Rectangle => ({ ...resolveTarget({ kind: 'home' }), width: W, height: H });
 
-export const couchBounds = (): Rectangle => ({ x: Math.round(pos.x), y: Math.round(pos.y), width: W, height: H });
 
-/** Drive out, do `action` (at least 700 ms of working), drive home, park. A newer errand or a drag cancels this one. */
 /**
  * Drive out, do `action`, drive home. Returns as soon as the action is done and he has arrived:
  * the trip home runs on its own, so the answer never waits for parking.
@@ -278,6 +285,7 @@ export const couchBounds = (): Rectangle => ({ x: Math.round(pos.x), y: Math.rou
  * A newer errand or a drag cancels this one.
  */
 export async function errand(target: Target, action: () => unknown, early = false): Promise<void> {
+  if (!deps.roam()) target = { kind: 'home' };
   const id = ++errandId;
   const moving = phase === 'driving' || phase === 'returning' || phase === 'departing';
   const live = () => {
@@ -327,6 +335,14 @@ export async function visit(rect: Rectangle): Promise<void> {
   const id = ++errandId;
   deps.onPoint(null);
   win.setIgnoreMouseEvents(true); // the click must land on the app behind him
+  if (!deps.roam()) {
+    // From where he stands: he turns to it and stretches out an arm. The frame around it does the rest.
+    const at = { x: rect.x + rect.width / 2 - pos.x, y: rect.y + rect.height / 2 - pos.y };
+    facing = at.x >= SHOULDER.x ? 1 : -1;
+    deps.onMotion({ vel: 0, accel: 0, facing });
+    deps.onPoint(at);
+    return setPhase('working');
+  }
   setPhase('driving');
   await driveTo({ kind: 'rect', rect }, 'quick');
   if (id !== errandId) throw new Cancelled();
@@ -345,6 +361,13 @@ export function leave(stayMs = 0) {
     deps.onPoint(null);
     if (phase === 'working') void goHome(id);
   }, stayMs);
+}
+
+/** Stop: home, also when he is still on his way out. */
+export function turnBack() {
+  if (!['departing', 'driving', 'arriving'].includes(phase)) return leave();
+  deps.onPoint(null);
+  void goHome(++errandId);
 }
 
 async function goHome(id: number, crawl = false) {
@@ -391,15 +414,20 @@ export function dragMove(mouse: Point) {
   deps.onMotion({ vel: clamp(vel.x, -1500, 1500), accel: 0, facing });
 }
 
+/** How the last throw was. speed: px a second. high: in the upper third of the screen. */
+export const flight = { speed: 0, high: false };
+
 /** Put down: he lives there now, and that spot is returned. Thrown: he falls down and crawls back home. */
 export function dragEnd(): Home | null {
   if (!dragFrom) return null;
   dragFrom = null;
   const thrown = Date.now() - dragAt < 80 && Math.hypot(vel.x, vel.y) > THROWN;
+  flight.speed = Math.hypot(vel.x, vel.y);
   vel = { x: 0, y: 0 };
   deps.onMotion({ vel: 0, accel: 0, facing });
   const center = { x: Math.round(pos.x + W / 2), y: Math.round(pos.y + H / 2) };
   const d = screen.getDisplayNearestPoint(center);
+  flight.high = center.y < d.workArea.y + d.workArea.height / 3;
   const corner = nearestCorner(d.workArea, center);
   const spot = cornerPoint(d.workArea, corner, W, H);
   if (!thrown && Math.hypot(pos.x - spot.x, pos.y - spot.y) < NEAR) {
@@ -417,24 +445,24 @@ const a = d.workArea;
   place(pos);
   setPhase('idle');
   return { corner, displayId: d.id, at: { x: clamp((pos.x - a.x) / Math.max(1, a.width - W), 0, 1), y: clamp((pos.y - a.y) / Math.max(1, a.height - H), 0, 1) } };
-  return null;
 }
 
-/** Falls to the bottom of the screen, sits there for a moment, then goes home on hands and knees. */
+/** Falls to the bottom of the screen, sits there for a moment, then goes home on hands and knees. Does he live higher up? Then he gets up and walks. */
 async function tumble(id: number, floor: number) {
   setPhase('falling');
   const from = { ...pos };
+  const seen = clampToWork(pos).x; // let go at the very edge: he falls to where you see all of him
   const t0 = Date.now();
-  // A home corner at the top has no floor to crawl along: he goes straight back.
-  while (!deps.reducedMotion() && deps.home().corner.startsWith('b') && pos.y < floor) {
+  while (!deps.reducedMotion() && pos.y < floor) {
     await delay(16);
     if (id !== errandId) return; // caught in mid-air, or called to work
-    pos = { x: from.x, y: Math.min(floor, from.y + (GRAVITY / 2) * ((Date.now() - t0) / 1000) ** 2) };
+    const s = (Date.now() - t0) / 1000;
+    pos = { x: from.x + (seen - from.x) * Math.min(1, s * 3), y: Math.min(floor, from.y + (GRAVITY / 2) * s ** 2) };
     place(pos);
   }
   setPhase('crawling');
   await delay(700);
-  if (id === errandId) await goHome(id, true);
+  if (id === errandId) await goHome(id, resolveTarget({ kind: 'home' }).y >= floor - NEAR);
 }
 
 /** Put the couch at home without animation (startup, settings change). */

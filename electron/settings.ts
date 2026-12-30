@@ -1,7 +1,10 @@
+// Your choices, saved in %APPDATA%\couch\settings.json. You can open that file and look.
+// To add a setting: one line in the Schema below, with a default value. Old files without it keep working.
+
 import { app } from 'electron';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { readKept, writeKept } from './kept';
 import { anyCloudKey } from './lanes';
 
 const Schema = z.object({
@@ -9,19 +12,22 @@ const Schema = z.object({
   voice: z.boolean().default(true),
   muted: z.boolean().default(false), // he still listens and works, only without sound
   pauseListening: z.boolean().default(false),
-  wakeWord: z.boolean().default(false), // listens for "hey couch" on this PC, all the time: only when the user turns it on
+  wakeWord: z.boolean().default(false), // listens for "hey stick" on this PC, all the time: only when the user turns it on
+  speaks: z.enum(['auto', 'en', 'hi']).default('auto'), // your language, a hint for the speech service
+  curious: z.boolean().default(false), // he may ask you something about yourself, once a day at most. Off: nobody wants to be spoken to unasked
+  roam: z.boolean().default(false), // he walks to what he shows you. Off: he stays in his corner and never stands on your work
   watch: z.boolean().default(true), // only matters once a watch was connected
   reducedMotion: z.boolean().default(false),
   homeCorner: z
     .object({ corner: z.enum(['tl', 'tr', 'bl', 'br']), displayId: z.number().optional(), at: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional() })
     .default({ corner: 'br' }),
   // Default allowed roots; onboarding (later build) asks first. Network/removable drives are never added.
-  roots: z.array(z.string()).default(() => (['documents', 'downloads', 'desktop'] as const).map((n) => app.getPath(n))),
+  roots: z.array(z.string()).default(() => (['documents', 'downloads', 'desktop', 'pictures'] as const).map((n) => app.getPath(n))),
   // GEMMA_PROVIDER in .env is the user's own choice of default; the tray can change it later.
   // No GEMMA_PROVIDER but a Gemini key: the user clearly means the cloud brain.
   brain: z.enum(['ollama', 'gemini']).default(() => ((process.env.GEMMA_PROVIDER || (anyCloudKey() ? 'gemini' : 'ollama')) === 'gemini' ? 'gemini' : 'ollama')),
-  simHome: z.boolean().default(true),
-  devicesPanel: z.boolean().default(true),
+  simHome: z.boolean().default(false),
+  devicesPanel: z.boolean().default(false),
   onboarded: z.boolean().default(false),
   lanDiscovery: z.boolean().default(false), // "Look for real devices on my network": off until enabled
   sendFileNames: z.boolean().default(false), // cloud brain only
@@ -44,21 +50,14 @@ export type Corner = Settings['homeCorner']['corner'];
 const file = () => join(app.getPath('userData'), 'settings.json');
 
 export function loadSettings(): Settings {
-  let raw: unknown = {};
-  try {
-    raw = JSON.parse(readFileSync(file(), 'utf8'));
-  } catch {
-    // missing or corrupt file: start from defaults
-  }
+  const raw = readKept(file()) ?? {};
   const parsed = Schema.safeParse(raw);
   if (parsed.success) return parsed.data;
   // One damaged value must not reset the rest: drop only what does not fit.
-  const good = Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([k, v]) => k in Schema.shape && Schema.shape[k as keyof typeof Schema.shape].safeParse(v).success);
+  const good = Object.entries(raw).filter(([k, v]) => k in Schema.shape && Schema.shape[k as keyof typeof Schema.shape].safeParse(v).success);
   return Schema.parse(Object.fromEntries(good));
 }
 
 export function saveSettings(s: Settings): void {
-  const tmp = file() + '.tmp';
-  writeFileSync(tmp, JSON.stringify(Schema.parse(s), null, 2));
-  renameSync(tmp, file()); // atomic replace so a crash never leaves half a file
+  writeKept(file(), JSON.stringify(Schema.parse(s), null, 2));
 }

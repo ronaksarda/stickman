@@ -1,15 +1,22 @@
+// This is not your Chrome. It is a second, hidden browser that only he uses. It does not know the logins of your Chrome.
+// The long lines in backticks are small programs that run inside the web page.
+//
 // His own browser: a hidden window inside this app. Websites open there, so the user's browser, tabs, mouse and keyboard stay
 // free. It keeps its own cookies and is signed in nowhere until the user signs in on it (handOver shows the window for that).
 // shortcut: reads the main page only, not frames from other sites. If that is missing too often, attach to frames with CDP.
 import { app, BrowserWindow, screen } from 'electron';
 import type { Rectangle } from 'electron';
+import { isIP } from 'node:net';
 import { HandsError, type Scene } from '../agent';
-import type { SceneEl } from '../policy';
+import { guardUrl, ipClass, type SceneEl } from '../policy';
+import { isMoneyPage } from '../private';
 import { KEY_VK, MOD_VK, parseKeys } from './ui-math';
 
 export const PAGE = -1; // stands for a window handle: "his browser"
 
 let win: BrowserWindow | null = null;
+let named = ''; // the machine he was sent to last. hands.ts checked it: public, or the user wrote it
+const at = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^\[|\]$/g, '') : '');
 let world = 0; // our scripts run beside the page's own, which cannot see or change them
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -23,7 +30,7 @@ function open(): BrowserWindow {
     show: false,
     title: "Stick's browser",
     autoHideMenuBar: true,
-    webPreferences: { partition: 'persist:stick-web', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    webPreferences: { partition: 'persist:stick-web', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true },
   });
   const w = win;
   const wc = w.webContents;
@@ -33,7 +40,14 @@ function open(): BrowserWindow {
   wc.session.setPermissionCheckHandler(() => false);
   wc.session.removeAllListeners('will-download');
   wc.session.on('will-download', (e) => e.preventDefault());
-  const web = (url: string) => /^https?:\/\//i.test(url);
+  // A website must not lead him to the router or another machine at home. The user can, by naming the address: then he is there already.
+  // A public name can also stand for a machine at home, so every page he lands on is looked up.
+  wc.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'], types: ['mainFrame'] }, (d, cb) => {
+    if (at(d.url) === named) return cb({});
+    void guardUrl(d.url).then(() => cb({}), () => cb({ cancel: true }));
+  });
+  const home = (h: string) => h === 'localhost' || /\.(localhost|local|internal)$/.test(h) || (isIP(h) > 0 && ipClass(h) !== 'public');
+  const web = (url: string) => /^https?:\/\//i.test(url) && (!home(at(url)) || at(url) === named);
   wc.setWindowOpenHandler(({ url }) => {
     if (web(url)) setImmediate(() => void w.loadURL(url).catch(() => undefined)); // new tabs open in the same window
     return { action: 'deny' };
@@ -80,6 +94,7 @@ async function settle(ms = 8000) {
 
 export async function go(url: string) {
   const w = open();
+  named = at(url);
   let failed = '';
   const load = w.loadURL(url).catch((e: Error & { code?: string }) => {
     if (e.code !== 'ERR_ABORTED') failed = e.code ?? 'no answer'; // aborted: the site itself moved on to another page
@@ -113,6 +128,8 @@ const COLLECT = `(max) => {
     if (/^H[123]$/.test(t) || r === 'alert') return 'Text';
     return t === 'A' || r === 'link' ? 'Hyperlink' : 'Button';
   };
+  // In a shop the price stands beside the link, not in it.
+  const price = (e) => { for (let p = e, i = 0; p && i < 5; p = p.parentElement, i++) { const t = clean(p.innerText); if (t.length > 300) return ''; const m = /(?:[$€£¥₹]|Rs\\.?|USD|EUR|INR) ?\\d[\\d.,]*|\\d[\\d.,]* ?(?:[€₹]|USD|EUR|INR)/.exec(t); if (m) return m[0]; } return ''; };
   const near = (e) => { const r = e.getBoundingClientRect(); return r.bottom < 0 ? 1e5 - r.bottom : r.top; };
   const active = document.activeElement; const out = []; const kept = []; const names = new Set();
   for (const e of all.filter(seen).sort((a, b) => near(a) - near(b))) {
@@ -120,10 +137,10 @@ const COLLECT = `(max) => {
     const key = type + name; if (/Hyperlink|Text/.test(type) && names.has(key)) continue; names.add(key);
     const r = e.getBoundingClientRect(); const secret = e.type === 'password' || /one-time-code|cc-(number|csc)/.test(e.autocomplete || '');
     kept.push(e);
-    out.push({ id: kept.length, type, name, value: /CheckBox|RadioButton/.test(type) ? (e.checked || e.getAttribute('aria-checked') === 'true' ? 'on' : 'off') : secret ? '' : type === 'ComboBox' && e.selectedOptions ? clean(e.selectedOptions[0]?.text) : type === 'Edit' ? clean(e.value ?? e.innerText).slice(0, 200) : '', enabled: !e.disabled && e.getAttribute('aria-disabled') !== 'true', focused: e === active, password: secret, rect: { x: r.x, y: r.y, width: r.width, height: r.height } });
+    out.push({ id: kept.length, type, name, value: /CheckBox|RadioButton/.test(type) ? (e.checked || e.getAttribute('aria-checked') === 'true' ? 'on' : 'off') : secret ? '' : type === 'ComboBox' && e.selectedOptions ? clean(e.selectedOptions[0]?.text) : type === 'Edit' ? clean(e.value ?? e.innerText).slice(0, 200) : type === 'Hyperlink' ? price(e) : '', enabled: !e.disabled && e.getAttribute('aria-disabled') !== 'true', focused: e === active, password: secret, rect: { x: r.x, y: r.y, width: r.width, height: r.height } });
     if (out.length >= max) break;
   }
-  globalThis.stickEls = kept;
+  globalThis.stickEls = kept; globalThis.stickLabel = label;
   return out;
 }`;
 
@@ -137,12 +154,14 @@ export async function observePage(others: string[]): Promise<Scene & { els: Page
     els = await inPage<PageEl[]>(COLLECT, 110);
   }
   const url = w.webContents.getURL();
+  if (isMoneyPage(w.webContents.getTitle(), url)) return { hwnd: PAGE, app: 'your browser', title: 'a banking page', windows: others, els: [], hidden: true };
   return { hwnd: PAGE, app: 'your browser', title: `${w.webContents.getTitle()} (${URL.canParse(url) ? new URL(url).hostname : 'empty'})`, windows: others, els: els.map((e) => ({ ...e, value: e.value || undefined })) };
 }
 
 /** The element, scrolled into view. Its name has to be the one policy judged. */
 const FIND = `(id, name) => {
-  const e = globalThis.stickEls?.[id - 1]; if (!e || !e.isConnected) return { bad: 'gone' };
+  const e = globalThis.stickEls?.[id - 1]; if (!e || !e.isConnected) return { bad: 'it is not there anymore' };
+  if (globalThis.stickLabel(e) !== name) return { bad: 'it changed into something else' };
   e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
   let top = document.elementFromPoint(x, y); while (top?.shadowRoot?.elementFromPoint(x, y) && top.shadowRoot.elementFromPoint(x, y) !== top) top = top.shadowRoot.elementFromPoint(x, y);
@@ -153,7 +172,7 @@ type Found = { bad?: string; x: number; y: number; select: boolean; covered: boo
 // The number belongs to a world that is rebuilt per call with the same name, so stickEls is still there until the page changes.
 async function find(el: SceneEl): Promise<Found> {
   const f = await inPage<Found>(FIND, el.id, el.name);
-  if (f.bad) throw new HandsError('it is not there anymore');
+  if (f.bad) throw new HandsError(f.bad);
   return f;
 }
 
@@ -258,8 +277,8 @@ export function restPage() {
 }
 
 /** For code.write: open a local page he just wrote, with the network off, and report what breaks. Nothing shows on screen. */
-export async function tryPage(file: string, seconds = 2.5): Promise<{ errors: string[] }> {
-  const t = new BrowserWindow({ width: 1000, height: 720, show: false, webPreferences: { partition: 'stick-try', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+export async function tryPage(file: string, seconds = 2.5): Promise<{ errors: string[]; jpeg?: string }> {
+  const t = new BrowserWindow({ width: 1000, height: 720, show: false, webPreferences: { partition: 'stick-try', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true } });
   const errors: string[] = [];
   try {
     const wc = t.webContents;
@@ -272,11 +291,16 @@ export async function tryPage(file: string, seconds = 2.5): Promise<{ errors: st
     wc.debugger.attach('1.3');
     await Promise.race([t.loadFile(file).catch((e: Error) => errors.push(e.message)), sleep(6000)]);
     await sleep(seconds * 500);
+    const pic = await Promise.race([wc.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 60 }).catch(() => null), sleep(3000)]) as { data?: string } | null;
     // Press what a person would press first, so a crash on "Start" shows up too.
-    for (const vk of [13, 32, 39]) for (const type of ['rawKeyDown', 'keyUp']) await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: vk, key: { 13: 'Enter', 32: ' ', 39: 'ArrowRight' }[vk], code: { 13: 'Enter', 32: 'Space', 39: 'ArrowRight' }[vk] });
-    for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 500, y: 360, button: 'left', clickCount: 1 });
+    const play = async () => {
+      for (const vk of [13, 32, 39]) for (const type of ['rawKeyDown', 'keyUp']) await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: vk, key: { 13: 'Enter', 32: ' ', 39: 'ArrowRight' }[vk], code: { 13: 'Enter', 32: 'Space', 39: 'ArrowRight' }[vk] });
+      for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 500, y: 360, button: 'left', clickCount: 1 });
+      return true;
+    };
+    if (!(await Promise.race([play(), sleep(4000)]))) errors.push('the page froze: it never came back from a key press or a click. Look for an endless loop'); // a frozen page never answers
     await sleep(seconds * 500);
-    return { errors };
+    return { errors, jpeg: pic?.data };
   } finally {
     t.destroy();
   }

@@ -1,3 +1,5 @@
+// The small panel with your lamps and other smart things.
+
 import type { CouchApi, DeviceView } from '../electron/preload';
 
 const api = (window as unknown as { couch: CouchApi }).couch;

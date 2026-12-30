@@ -1,3 +1,7 @@
+// The chat window next to him: balloons, cards, the Yes and No buttons.
+// Every balloon is built with document.createElement and textContent, never from HTML text. So a file or a web page with
+// a nasty name can only ever be shown, it can never run something.
+//
 // The chat: comic-book balloons next to the stickman, only there when the user opens it. Closed, just one card shows when
 // something needs the user (a question, a choice, a long answer) and goes away again. Everything around the balloons is glass.
 import type { CardItem, CouchApi, GuyState } from '../electron/preload';
@@ -22,7 +26,7 @@ function balloon(kind: Kind, ...content: (Node | string)[]): HTMLLIElement {
   while (log.childElementCount > KEEP) log.firstElementChild!.remove();
   if (dots) log.append(dots); // "thinking" always stays last
   wake();
-  log.scrollTop = log.scrollHeight;
+  if (chatOpen || !card) log.scrollTop = log.scrollHeight; // a line that does not show must not move the card
   return li;
 }
 
@@ -40,12 +44,18 @@ function wake() {
 let chatOpen = false;
 let card: HTMLLIElement | null = null;
 let cardTimer = 0;
+let cardAt = 0;
 
 /** readMs = goes away by itself after that. 0 = stays until it is answered or closed. */
-function present(li: HTMLLIElement, readMs: number) {
+let shown = ''; // the text of the last card
+function present(li: HTMLLIElement, readMs: number, stay = false) {
+  li.classList.toggle('stay', stay);
   card?.classList.remove('card');
+  card?.querySelector('.close')?.remove();
   card = li;
+  cardAt = Date.now();
   li.classList.add('card');
+  li.scrollIntoView({ block: 'end' });
   const x = button('✕', dismiss, 'close');
   x.setAttribute('aria-label', 'Close');
   li.append(x);
@@ -57,10 +67,13 @@ function present(li: HTMLLIElement, readMs: number) {
 
 function dismiss() {
   clearTimeout(cardTimer);
-  if (asking) return answer(false); // closing the question is a no, and closes the card
+  if (asking && card === asking.li) return answer(false); // closing the question is a no, and closes the card
+  const open = card?.querySelector('.set:not(.done)');
+  if (open) open.classList.add('done'), api.send({ c: 'pick', index: -1 }); // closing a list is "none of these"
   card?.classList.remove('card');
   card?.querySelector('.close')?.remove();
   card = null;
+  if (asking) return present(asking.li, 0); // the question waited under the card that is gone
   api.send({ c: 'cardGone' });
 }
 
@@ -178,7 +191,7 @@ function resultSet(items: CardItem[], picking: boolean) {
     const bar = document.createElement('div');
     bar.className = 'bar';
     if (picking) bar.append(button('Pick', () => pick(i), 'yes'));
-    if (it.kind === 'file')
+    if (it.kind === 'file' && !picking) // while choosing, one button each: then all five fit
       bar.append(
         button('Open', () => api.send({ c: 'cardAction', key: it.key, action: 'open' })),
         button('Show in folder', () => api.send({ c: 'cardAction', key: it.key, action: 'reveal' })),
@@ -211,18 +224,32 @@ function closeAsk(note = 'Not answered.') {
   asking.li.removeAttribute('id');
   asking.li.querySelector('.choice')!.replaceWith(p);
   asking.li.querySelector('.shot')?.remove();
+  const shown = card === asking.li;
   asking = null;
-  dismiss();
+  if (shown) dismiss();
 }
 
-function ask(ev: { id: string; action: string; source: string; dest: string; size: string; image?: string }) {
+function ask(ev: { id: string; action: string; source: string; dest: string; size: string; image?: string; why?: string }) {
   closeAsk();
   const h = document.createElement('h2');
-  h.textContent = ev.action;
+  const command = ev.action.startsWith('Run: ') ? ev.action.slice(5) : '';
+  // The reason is the AI's own word for it. What really runs stands above it, always in sight.
+  const net = /https?:|\\\\\w|\b(curl|wget|iwr|irm|invoke-(webrequest|restmethod)|webclient)\b/i.test(command);
+  h.textContent = command ? (net ? 'Run a command that uses the internet' : 'Run a command on this PC') : ev.action;
   const facts = [ev.source !== '-' && ev.source, ev.dest !== '-' && `to ${ev.dest}`, ev.size !== '-' && ev.size].filter((x): x is string => !!x);
   const where = document.createElement('p');
   where.textContent = facts.join('\n');
   const parts: Node[] = [h, where];
+  if (command) {
+    const code = document.createElement('pre');
+    code.textContent = command;
+    parts.push(code);
+    if (ev.why) {
+      const why = document.createElement('p');
+      why.textContent = `He says: ${ev.why}`;
+      parts.splice(1, 0, why);
+    }
+  }
   if (ev.image?.startsWith('data:image/')) {
     const img = document.createElement('img');
     img.className = 'shot';
@@ -241,9 +268,10 @@ function ask(ev: { id: string; action: string; source: string; dest: string; siz
   li.setAttribute('aria-label', ev.action);
   asking = { id: ev.id, li };
   present(li, 0);
-  no.focus(); // a stray Enter must never approve: Yes is a deliberate click
+  if (document.activeElement !== input) no.focus(); // a stray Enter must never approve: Yes is a deliberate click. Never pulled away while typing
 }
-window.addEventListener('keydown', (e) => e.key === 'Escape' && (card ? dismiss() : input.blur()));
+window.addEventListener('keydown', (e) => e.key === 'Escape' && (card ? dismiss() : api.send({ c: 'closeChat' })));
+$('closeChat').addEventListener('click', () => api.send({ c: 'closeChat' }));
 
 // ---------- typing and talking ----------
 
@@ -258,10 +286,10 @@ stop.addEventListener('click', () => api.send({ c: 'stop' }));
 // ---------- glass: only the solid parts take the mouse ----------
 
 let hit = false;
-let working = false; // he is using the mouse himself: only Stop and the open question may catch a click
+let working = false; // he is using the mouse himself: only the box to type in, Stop and the open question may catch a click
 function mouseAt(x: number, y: number) {
   const el = x < 0 ? null : document.elementFromPoint(x, y);
-  const over = !!el?.closest(working ? '#stop, #confirm' : '.hit');
+  const over = !!el?.closest(working ? '#ask, #confirm' : '.hit');
   if (over && !working) wake();
   if (over === hit) return;
   hit = over;
@@ -279,19 +307,27 @@ api.on((ev) => {
     case 'say':
       endSteps();
       thinking(false);
-      return void balloon('him', ev.text);
+      // Chat closed: a new line replaces a card that is only for reading, and a long one gets a card of its own.
+      if (!chatOpen && card && !asking && !card.classList.contains('stay') && !card.querySelector('.set:not(.done)') && Date.now() - cardAt > 2500) dismiss();
+      if (ev.text === shown && (card || !ev.card)) return; // the card above says it word for word
+      const li = balloon('him', ev.text);
+      if (ev.card && !card) present(li, 4000 + ev.text.length * 60);
+      return;
     case 'status':
       thinking(false);
       return step(ev.text);
     case 'state':
       return thinking(BUSY.includes(ev.state));
     case 'card':
-      return present(balloon('him', answerBody(ev.title, ev.body)), Math.min(60_000, 10_000 + ev.body.length * 60));
+      shown = ev.body;
+      return present(balloon('him', answerBody(ev.title, ev.body)), ev.stay ? 0 : Math.min(60_000, 4000 + ev.body.length * 60), ev.stay);
     case 'cards': {
-      if (!ev.items.length) return;
+      for (const old of log.querySelectorAll('.set:not(.done)')) old.classList.add('done'); // only the newest list can be picked from
+      if (!ev.items.length) return void (card?.querySelector('.set') && dismiss()); // answered by voice, stopped or too late
       const li = balloon('him', resultSet(ev.items, ev.picking));
       present(li, ev.picking ? 0 : 20_000);
-      if (ev.picking) li.querySelector<HTMLButtonElement>('.yes')?.focus();
+      log.scrollTop = li.offsetTop - log.offsetTop - 28; // the best result is the first one. Not scrollIntoView: the balloon still grows, so it would miss
+      if (ev.picking && document.activeElement !== input) li.querySelector<HTMLButtonElement>('.yes')?.focus({ preventScroll: true }); // it would push the first result out of sight
       return;
     }
     case 'undo':
@@ -323,7 +359,6 @@ api.on((ev) => {
       return;
     case 'dock':
       document.body.classList.toggle('right', ev.side === 'right');
-      document.body.classList.toggle('no-tail', !ev.tail);
       return;
   }
 });

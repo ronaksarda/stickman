@@ -1,3 +1,5 @@
+// Pretend lamps and a pretend heater, so you can try the device part without buying anything.
+//
 // Sim home: fake devices that behave like real hardware (fades, warm-up, drift, travel, motors).
 // State persists in userData/sim-home.json; a corrupt file resets to defaults.
 import { readFileSync, writeFileSync } from 'node:fs';

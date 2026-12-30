@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f4efe4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Stick</title>
+<style>
+  :root { --ink: #1d1b19; --paper: #fff; --page: #f4efe4; --blue: #2563eb; --red: #d92d20; --grey: #5f6570; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; height: 100dvh; background: var(--page); color: var(--ink); font: 17px/1.4 system-ui, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  header { display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; border-bottom: 2px solid var(--ink); }
+  #man { width: 44px; height: 52px; flex: none; overflow: visible; }
+  #man * { stroke: var(--ink); stroke-width: 3; fill: none; stroke-linecap: round; }
+  #arm { transform-origin: 22px 24px; }
+  .busy #arm { animation: work .5s ease-in-out infinite alternate; }
+  .listen #man { transform: rotate(-6deg); }
+  @keyframes work { to { transform: rotate(-70deg); } }
+  #how { flex: 1; min-width: 0; }
+  #how b { display: block; font-size: 19px; line-height: 1.1; }
+  #state { color: var(--grey); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top { min-width: 48px; min-height: 44px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); padding: 0 12px; font-size: 15px; }
+  .top[aria-pressed=true] { background: var(--ink); color: #fff; }
+  #stop { display: none; background: var(--red); color: #fff; }
+  .busy #stop { display: block; }
+  #screen { display: none; position: relative; background: #111; border-bottom: 2px solid var(--ink); }
+  .see #screen { display: block; }
+  #view { overflow: auto; max-height: 46dvh; }
+  #shot { display: block; width: 100%; min-height: 120px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .zoom #shot { width: 260%; }
+  #keys { display: flex; gap: 6px; overflow-x: auto; padding: 8px; background: var(--page); border-top: 2px solid var(--ink); }
+  #keys button { flex: none; min-width: 46px; min-height: 44px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 14px; padding: 0 10px; }
+  #keys button[aria-pressed=true] { background: var(--ink); color: #fff; }
+  #dot { position: absolute; width: 26px; height: 26px; margin: -13px; border: 3px solid #ff4d2e; border-radius: 50%; pointer-events: none; opacity: 0; }
+  #dot.on { animation: tap .5s ease-out; }
+  @keyframes tap { from { opacity: 1; transform: scale(.4); } to { opacity: 0; transform: scale(1.6); } }
+  #log { flex: 1; overflow-y: auto; margin: 0; padding: 14px; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  #log li { max-width: 88%; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 18px; background: var(--paper); white-space: pre-line; overflow-wrap: anywhere; }
+  #log .him { align-self: flex-start; border-bottom-left-radius: 4px; }
+  #log .you { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 4px; }
+  #log .step { align-self: flex-start; border: 0; background: none; color: var(--grey); padding: 0 6px; font-size: 14px; }
+  #log .bad { border-color: var(--red); }
+  #log h2 { margin: 0 0 4px; font-size: 17px; }
+  details { margin-top: 8px; color: var(--grey); font-size: 14px; }
+  summary { min-height: 32px; color: var(--blue); }
+  .row { display: flex; gap: 10px; margin-top: 12px; }
+  .row button { flex: 1; min-height: 50px; border: 2px solid var(--ink); border-radius: 14px; background: var(--paper); font-weight: 700; }
+  .row .yes { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .item { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 10px 12px; min-height: 48px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); }
+  div.item { border-color: #d6d0c4; }
+  .item small { display: block; color: var(--grey); }
+  .done button { opacity: .45; pointer-events: none; }
+  #hints { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 10px; }
+  #hints button { border: 2px solid var(--ink); border-radius: 999px; background: var(--paper); min-height: 44px; padding: 0 16px; font-size: 15px; }
+  form { display: flex; gap: 8px; align-items: center; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 2px solid var(--ink); background: var(--paper); }
+  #t { flex: 1; min-width: 0; min-height: 52px; font: inherit; padding: 0 16px; border: 2px solid var(--ink); border-radius: 26px; background: #fff; color: var(--ink); }
+  #go { flex: none; width: 60px; height: 60px; border: 0; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; }
+  #go svg { width: 28px; height: 28px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .listen #go { background: var(--red); animation: hear 1s ease-in-out infinite alternate; }
+  @keyframes hear { to { box-shadow: 0 0 0 10px #d92d2033; } }
+  /* A phone held sideways, or with the keyboard open: the picture gives way, the text box never leaves the screen. */
+  #log { min-height: 0; }
+  @media (max-height: 480px) {
+    header { padding-top: 4px; padding-bottom: 4px; }
+    #man { height: 34px; }
+    .see #log, .see #hints { display: none; }
+    .see #screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .see #view { flex: 1; min-height: 0; max-height: none; }
+    form { padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  }
+  .off form, .off #hints, .off .top { display: none; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    pre { margin: 8px 0; font: 13px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+  </style>
+</head>
+<body class="off">
+<header>
+  <svg id="man" viewBox="0 0 44 54" aria-hidden="true"><circle cx="22" cy="10" r="8"/><path d="M22 18V36M22 36L13 51M22 36L31 51M22 24L10 31"/><path id="arm" d="M22 24L34 31"/></svg>
+  <div id="how"><b>Stick</b><span id="state" role="status">Connecting...</span></div>
+  <button class="top" id="stop" type="button">Stop</button>
+  <button class="top" id="loud" type="button" aria-pressed="true">Voice</button>
+  <button class="top" id="see" type="button" aria-pressed="false">Screen</button>
+</header>
+<section id="screen" aria-label="The screen of the PC">
+  <div id="view"><img id="shot" alt="The screen of the PC. Tap it to click there." draggable="false"></div>
+  <i id="dot"></i>
+  <div id="keys">
+    <button type="button" id="zoom" aria-pressed="false">Zoom</button>
+    <button type="button" id="right" aria-pressed="false">Right click</button>
+    <button type="button" id="write" aria-pressed="false">Type there</button>
+    <button type="button" data-by="-360">Down</button><button type="button" data-by="360">Up</button>
+    <button type="button" data-key="enter">Enter</button><button type="button" data-key="back">Delete</button><button type="button" data-key="esc">Esc</button><button type="button" data-key="tab">Tab</button><button type="button" data-key="win">Windows</button>
+  </div>
+</section>
+<ul id="log" aria-live="polite"></ul>
+<div id="hints"><button type="button">What is on my screen?</button><button type="button">List open windows</button><button type="button">Pause the music</button><button type="button">What can you do?</button></div>
+<form id="f">
+  <input id="t" autocomplete="off" enterkeyhint="send" maxlength="2000" placeholder="Tell me what to do" aria-label="Tell him what to do">
+  <button id="go" aria-label="Talk"></button>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const body = document.body.classList;
+  const keep = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+  let token = keep.get('stickToken') || '';
+  const MIC = '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  const SEND = '<svg viewBox="0 0 24 24"><path d="M12 20V5M5 12l7-7 7 7"/></svg>';
+
+  // ---------- the chat ----------
+  let low = true; // he follows new lines, unless you scrolled up to read
+  let high = 0; // the height it had: a scroll while the page changes its shape is not the user's
+  $('log').addEventListener('scroll', () => $('log').clientHeight === high && (low = $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 80));
+  new ResizeObserver(() => (high = $('log').clientHeight, low) && ($('log').scrollTop = 1e9)).observe($('log'));
+  function line(kind, text) {
+    const follow = low || kind === 'you';
+    const li = document.createElement('li');
+    li.className = kind;
+    if (typeof text === 'string') li.textContent = text;
+    else li.append(...text);
+    $('log').append(li);
+    while ($('log').children.length > 200) $('log').firstChild.remove();
+    if (follow) ($('log').scrollTop = 1e9), (low = true);
+    return li;
+  }
+  const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text || '', className: cls || '' });
+  const button = (text, cls, run) => { const b = el('button', text, cls); b.type = 'button'; b.onclick = run; return b; };
+  const say = (text) => ($('state').textContent = text);
+
+  async function post(path, data) {
+    try {
+      const r = await fetch('/phone/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(data || {}) });
+      if (r.status === 401) return lost(), false;
+      if (r.status === 429) line('him bad', 'That was a lot at once. Please try again in a minute.');
+      else if (!r.ok) line('him bad', "That didn't reach your PC. Please send it again.");
+      return r.ok;
+    } catch {
+      line('him bad', "I can't reach your PC. Is it on, awake, and on the same Wi-Fi?");
+      return false;
+    }
+  }
+
+  // ---------- what comes from the PC ----------
+  let live = false; // the old lines are in, from here on they are new
+  let mine = false; // the last request came from this phone: then this phone reads the answers out
+  let sent = [];
+  let step = null;
+  let ask = null;
+  let card = '';
+  const STATES = { idle: 'Ready', asleep: 'Ready', talking: 'Ready', listening: 'Listening on the PC', thinking: 'Thinking...', working: 'Working...', walking: 'Ready', sulking: 'Ready' };
+
+  // Without a network the buttons come back: a Yes must never get lost.
+  const choose = (li, index) => { li.classList.add('done'); void post('pick', { index }).then((ok) => ok || li.classList.remove('done')); };
+
+  const on = {
+    live() { live = true; say('Ready'); },
+    you(e) {
+      if (lostText.text === e.text) { // it did arrive: not a second time
+        lostText = {};
+        if ($('t').value.trim() === e.text) ($('t').value = ''), face();
+        return;
+      }
+      const i = sent.indexOf(e.text);
+      if (i >= 0) return void sent.splice(i, 1);
+      mine = false;
+      line('you', e.text);
+    },
+    say(e) {
+      step = null;
+      const old = $('log').lastElementChild;
+      if (!(old && old.className === 'him' && old.textContent.includes(e.text))) line('him', e.text); // the card said it already
+      read(card && /on the card|in the chat/.test(e.text) ? card : e.text); // "the answer is on the card" helps nobody who listens
+      card = '';
+    },
+    picked() { for (const old of document.querySelectorAll('.set')) old.classList.add('done'); },
+    status(e) { if (live) { if (step) step.textContent = e.text; else step = line('step', e.text); } },
+    state(e) {
+      const busy = e.state === 'thinking' || e.state === 'working';
+      body.toggle('busy', busy);
+      if (live) say(STATES[e.state] || 'Ready');
+      if (!busy) step = null;
+    },
+    card(e) { step = null; card = e.body; line('him', [el('h2', e.title), document.createTextNode(e.body)]).scrollIntoView({ block: 'nearest' }); },
+    cards(e) {
+      for (const old of document.querySelectorAll('.set')) old.classList.add('done');
+      if (!e.items.length) return;
+      const li = line('him', e.items.map((it, i) => {
+        const row = e.picking ? button(it.title, 'item', () => choose(li, i)) : el('div', it.title, 'item');
+        const more = it.detail || it.snippet;
+        if (more) row.append(el('small', more));
+        return row;
+      }));
+      li.classList.add('set');
+      if (e.picking) li.append(button('None of these', 'item', () => choose(li, -1)));
+      li.scrollIntoView({ block: 'nearest' });
+    },
+    confirm(e) {
+      on.closeConfirm();
+      step = null;
+      const exact = e.action + (e.source && e.source !== '-' ? '\n' + e.source : '');
+      const parts = [el('h2', 'Shall I do this?')];
+      if (e.why) parts.push(el('p', 'He says: ' + e.why), el('pre', exact)); // the reason is the AI's own word, the command is what really runs
+      else parts.push(document.createTextNode(exact));
+      const answer = (yes) => () => { const li = ask; li.classList.add('done'); void post('answer', { id: e.id, yes }).then((ok) => { if (!ok) li.classList.remove('done'); else if (ask === li) ask = null; }); };
+      const row = el('div', '', 'row');
+      row.append(button('No', '', answer(false)), button('Yes', 'yes', answer(true)));
+      ask = line('him', [...parts, row]);
+      if (live && navigator.vibrate) navigator.vibrate(80);
+      if (live && window.speechSynthesis) speechSynthesis.cancel(); // "Yes or no" is in this line too
+      if (live) read((e.why || e.action) + '. Yes or no?');
+    },
+    closeConfirm() { if (ask) ask.classList.add('done'); ask = null; },
+  };
+
+  let es = null;
+  function connect() {
+    if (es) es.close();
+    body.remove('off');
+    es = new EventSource('/phone/events?token=' + encodeURIComponent(token) + '&after=' + last);
+    es.onmessage = (m) => {
+      if (m.lastEventId) last = Number(m.lastEventId);
+      const e = JSON.parse(m.data);
+      if (on[e.t]) on[e.t](e);
+    };
+    es.onerror = async () => {
+      say("Can't reach your PC");
+      body.remove('busy');
+      if (es.readyState !== 2) return; // it tries again by itself
+      const r = await fetch('/phone/check', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: '{}' }).catch(() => null);
+      if (r && r.status === 401) return lost();
+      setTimeout(connect, 3000);
+    };
+  }
+  let last = 0;
+  // A phone in a pocket drops the line without telling anybody: open it again when the page is back.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && token) connect(); });
+
+  // ---------- connecting this phone ----------
+  async function pair(code) {
+    const r = await fetch('/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: code }) }).catch(() => null);
+    if (!r || !r.ok) return false;
+    token = (await r.json()).token;
+    keep.set('stickToken', token);
+    $('log').replaceChildren();
+    connect();
+    line('him', "Connected. Tap the blue button and tell me what you need.\n\nTip: add this page to your home screen, then I'm one tap away.");
+    return true;
+  }
+  function lost() {
+    if (es) es.close();
+    token = '';
+    keep.set('stickToken', '');
+    body.add('off');
+    say('Not connected');
+    $('log').replaceChildren();
+    line('him', 'This phone is not connected to your PC.\n\nOn the PC, right-click me near the clock, choose "Connect my phone", and point the camera at the code.');
+  }
+
+  // ---------- his voice on the phone ----------
+  let loud = keep.get('loud') !== 'no';
+  $('loud').setAttribute('aria-pressed', loud);
+  $('loud').onclick = () => { loud = !loud; keep.set('loud', loud ? 'yes' : 'no'); $('loud').setAttribute('aria-pressed', loud); if (!loud && window.speechSynthesis) speechSynthesis.cancel(); };
+  function read(text) {
+    if (!live || !mine || !loud || document.hidden || !window.speechSynthesis || body.contains('listen')) return;
+    const u = new SpeechSynthesisUtterance(text.slice(0, 400));
+    u.rate = 1.05;
+    u.pitch = 0.7;
+    speechSynthesis.speak(u);
+  }
+
+  // ---------- telling him something ----------
+  let lostText = {}; // sent, and nobody knows if it arrived. Sent again it keeps its number, so the PC does it once
+  function send(text) {
+    text = text.trim();
+    if (!text) return;
+    if (!live) return ($('t').value = text), face(), say("Can't reach your PC");
+    $('hints').hidden = true;
+    $('hints').style.display = 'none';
+    mine = true;
+    sent.push(text);
+    line('you', text);
+    const id = lostText.text === text ? lostText.id : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    lostText = {};
+    void post('say', { text, id }).then((ok) => {
+      if (ok || !sent.includes(text)) return;
+      lostText = { text, id };
+      sent = sent.filter((x) => x !== text);
+      if (!$('t').value) ($('t').value = text), face(); // nobody types it twice
+    });
+  }
+  const face = () => { const typing = $('t').value.trim(); $('go').innerHTML = typing ? SEND : MIC; $('go').setAttribute('aria-label', typing ? 'Send' : body.contains('listen') ? 'Done talking' : 'Talk'); };
+  $('t').oninput = face;
+  let sentAt = 0;
+  $('f').onsubmit = (e) => {
+    e.preventDefault();
+    if (ear) return ear.stop(); // the words in the box are still being spoken: they go out once, when he has them all
+    const v = $('t').value;
+    if (v.trim() && writing) return void type(v);
+    if (v.trim()) return (sentAt = Date.now()), ($('t').value = ''), face(), send(v);
+    // Enter in an empty box does nothing. The button does, but not as the second half of a double tap on Send.
+    if (e.submitter === $('go') && viaButton && Date.now() - sentAt > 700) $('t').blur(), talk();
+  };
+  let viaButton = false; // Enter also "clicks" the button, at no place on the screen
+  $('go').addEventListener('click', (e) => (viaButton = e.detail > 0 || document.activeElement === $('go')), true);
+  async function type(v) {
+    for (let i = 0; i < v.length; i += 500) if (!(await post('touch', { type: v.slice(i, i + 500) }))) return ($('t').value = v.slice(i)), face();
+    $('t').value = '';
+    face();
+    soon();
+  }
+  $('hints').onclick = (e) => e.target.tagName === 'BUTTON' && send(e.target.textContent);
+  $('stop').onclick = () => { if (window.speechSynthesis) speechSynthesis.cancel(); void post('stop'); };
+
+  // The phone's own speech service writes the words down. Where there is none, a recording goes to the PC.
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let noRec = !Rec;
+  let ear = null;
+  function listening(yes) { body.toggle('listen', yes); say(yes ? 'Listening...' : 'Ready'); face(); }
+  function talk() {
+    if (window.speechSynthesis) speechSynthesis.cancel(), speechSynthesis.speak(new SpeechSynthesisUtterance('')); // iPhones speak only after a tap has started it
+    if (ear) return ear.stop();
+    if (noRec) return void record();
+    const r = new Rec();
+    let text = '';
+    let why = '';
+    r.lang = navigator.language || 'en-US';
+    r.interimResults = true;
+    r.onresult = (e) => { text = [...e.results].map((x) => x[0].transcript).join(''); $('t').value = text; };
+    r.onerror = (e) => (why = e.error);
+    r.onend = () => {
+      ear = null;
+      listening(false);
+      $('t').value = '';
+      face();
+      if (text.trim()) return send(text);
+      if (why === 'not-allowed') return line('him bad', "I can't use the microphone. Allow it in the browser settings, or type to me.");
+      if (why && why !== 'no-speech' && why !== 'aborted') return (noRec = true), void record(); // this browser has it only in name
+      say('I heard nothing. Tap and talk again.');
+    };
+    try { r.start(); } catch { noRec = true; return void record(); }
+    ear = r;
+    listening(true);
+  }
+  async function record() {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return void line('him bad', "I can't use the microphone. Allow it in the browser settings, or type to me."); }
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+    const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    const parts = [];
+    const end = setTimeout(() => r.state === 'recording' && r.stop(), 20000);
+    r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    r.onstop = async () => {
+      clearTimeout(end);
+      stream.getTracks().forEach((t) => t.stop());
+      ear = null;
+      listening(false);
+      say('One moment...');
+      const mime = (r.mimeType || type || 'audio/webm').replace(/\s+/g, '');
+      const res = await fetch('/phone/audio', { method: 'POST', headers: { 'Content-Type': mime, Authorization: 'Bearer ' + token }, body: new Blob(parts, { type: mime }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      say('Ready');
+      if (res && res.heard) send(res.heard);
+      else line('him bad', "Sorry, I missed that. Say it again, or type it.");
+    };
+    r.start();
+    ear = r;
+    listening(true);
+    say('Listening. Tap again when done.');
+  }
+
+  // ---------- the screen of the PC ----------
+  let watching = false;
+  let writing = false;
+  let timer = 0;
+  let old = '';
+  const flip = (b, on) => (b.setAttribute('aria-pressed', on), on);
+  async function look() {
+    clearTimeout(timer);
+    if (!watching || document.hidden) return;
+    const r = await fetch('/phone/screen', { headers: { Authorization: 'Bearer ' + token } }).catch(() => null);
+    if (r && r.status === 401) return lost();
+    if (r && r.ok) {
+      const url = URL.createObjectURL(await r.blob());
+      $('shot').src = url;
+      if (old) URL.revokeObjectURL(old);
+      old = url;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(look, r && r.ok ? 700 : 2000);
+  }
+  const soon = () => { clearTimeout(timer); timer = setTimeout(look, 250); };
+  document.addEventListener('visibilitychange', () => !document.hidden && look());
+  $('see').onclick = () => { watching = flip($('see'), !watching); body.toggle('see', watching); if (!watching) write(false); void look(); };
+  $('zoom').onclick = () => body.toggle('zoom', flip($('zoom'), !body.contains('zoom')));
+  $('right').onclick = () => flip($('right'), $('right').getAttribute('aria-pressed') !== 'true');
+  function write(on) { writing = flip($('write'), on); $('t').placeholder = on ? 'Goes to where you tapped' : 'Tell me what to do'; if (on) $('t').focus(); }
+  $('write').onclick = () => write(!writing);
+  let spot = { x: 0.5, y: 0.5 };
+  let taps = 0;
+  let at = [0, 0];
+  $('shot').onclick = (e) => {
+    const b = $('shot').getBoundingClientRect();
+    spot = { x: Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) };
+    const s = $('screen').getBoundingClientRect();
+    $('dot').style.left = e.clientX - s.left + 'px';
+    $('dot').style.top = e.clientY - s.top + 'px';
+    $('dot').className = '';
+    void $('dot').offsetWidth;
+    $('dot').className = 'on';
+    const right = $('right').getAttribute('aria-pressed') === 'true';
+    flip($('right'), false);
+    // Two quick taps on one spot are one double click. On two spots they are two clicks.
+    const here = spot;
+    if (taps && Math.hypot(e.clientX - at[0], e.clientY - at[1]) < 30) return void taps++;
+    taps = 1;
+    at = [e.clientX, e.clientY];
+    const mine = at;
+    setTimeout(() => { const n = at === mine ? taps : 1; if (at === mine) taps = 0; void post('touch', { ...here, do: right ? 'right' : n > 1 ? 'double' : 'left' }).then(soon); }, 260);
+  };
+  $('keys').addEventListener('click', (e) => {
+    const { key, by } = e.target.dataset;
+    if (key) void post('touch', { key }).then(soon);
+    if (by) void post('touch', { ...spot, do: 'scroll', by: Number(by) }).then(soon);
+  });
+
+  face();
+  const k = /^#k=([\w-]{16})$/.exec(location.hash);
+  if (k) history.replaceState(null, '', '/phone');
+  if (k) void pair(k[1]).then((ok) => ok || (token ? connect() : (lost(), line('him bad', 'That code is used up. Open "Connect my phone" again for a new one.'))));
+  else if (token) connect();
+  else lost();
+</script>
+</body>
+</html>

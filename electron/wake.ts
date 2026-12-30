@@ -1,8 +1,10 @@
-// "Hey couch": Windows' own speech recogniser listens for these two words on this PC. No download, no internet, no key.
+// Waits for "hey stick". A small Windows program listens, this file starts it and gets a line of text when it heard the words.
+//
+// "Hey stick": Windows' own speech recogniser listens for these two words on this PC. No download, no internet, no key.
 // Nothing is kept or sent until it thinks it heard them. No Electron imports.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
-export type Heard = { sure: number; /** What followed in the same breath, as a WAV with the wake words. */ audio: Uint8Array | null };
+export type Heard = { sure: number; /** What was heard, as a WAV with the wake words. */ audio: Uint8Array | null; /** Clearly his name and nothing else. */ alone: boolean };
 
 /** wavs: recordings to listen to instead of the microphone, for tests. */
 export const script = (wavs: string[] = []) => `
@@ -15,9 +17,10 @@ public class Wake {
   static void Heard(RecognitionResult r) {
     if (r == null || r.Audio == null) return;
     string wav = "-";
-    // "Hey couch" alone takes under 1.2 seconds. Longer: the request is already in there.
-    if (r.Audio.Duration.TotalSeconds > 1.2) using (var m = new MemoryStream()) { r.Audio.WriteToWaveStream(m); wav = Convert.ToBase64String(m.ToArray()); }
-    Say("heard " + r.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " " + wav);
+    // "Hey stick" alone takes under 1.2 seconds. Longer: the request is already in there.
+    bool alone = r.Audio.Duration.TotalSeconds <= 1.2 && r.Confidence >= 0.8;
+    using (var m = new MemoryStream()) { r.Audio.WriteToWaveStream(m); wav = Convert.ToBase64String(m.ToArray()); }
+    Say("heard " + r.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " " + wav + (alone ? " alone" : ""));
   }
   public static void Run(string[] files) {
     SpeechRecognitionEngine e = null;
@@ -26,7 +29,7 @@ public class Wake {
     using (e) {
       foreach (bool more in new[] { false, true }) {
         var b = new GrammarBuilder { Culture = e.RecognizerInfo.Culture };
-        b.Append(new Choices("hey couch", "okay couch")); if (more) b.AppendWildcard();
+        b.Append(new Choices("hey stick", "okay stick")); if (more) b.AppendWildcard();
         e.LoadGrammar(new Grammar(b));
       }
       e.UpdateRecognizerSetting("CFGConfidenceRejectionThreshold", 20);
@@ -45,14 +48,14 @@ public class Wake {
 [Wake]::Run([string[]]@(${wavs.map((w) => `'${w.replace(/'/g, "''")}'`).join(',')}))
 `;
 
-/** What was said after the wake words. null = it was not for him: "Hi, coach" and the TV end here. */
+/** What was said after the wake words. null = it was not for him: "Hi, Rick" and the TV end here. */
 export function afterWake(text: string): string | null {
-  const m = /^[^\p{L}]*(?:hey|hay|hi|he|a|ok|okay)[\s,.!-]*(?:the )?(?:couch|coach|kouch|couche?s|cowch|cauch|kautsch|counch|crouch)\b[\s,.!?:;-]*(.*)$/isu.exec(text);
+  const m = /^[^\p{L}]*(?:hey|hay|hi|he|a|ok|okay)[\s,.!-]*(?:the )?(?:stick(?:y|s)?|stik|stic|stig|steck)\b[\s,.!?:;-]*(.*)$/isu.exec(text);
   return m ? m[1].trim() : null;
 }
 
-/** Under this the recogniser is guessing. Measured on recordings, December 2026. */
-export const SURE = { alone: 0.8, more: 0.55 };
+/** Under this the recogniser is guessing. Measured on recordings, December 2026. more = with sound, which afterWake checks again. */
+export const SURE = { alone: 0.8, more: 0.42 };
 
 let proc: ChildProcessWithoutNullStreams | null = null;
 
@@ -85,13 +88,13 @@ export function startWake(onHeard: (h: Heard) => void, onOff: (why: 'no-english'
   p.stdout.on('data', (d: Buffer) => {
     buf += d.toString('latin1');
     for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
-      const [what, sure, wav] = buf.slice(0, nl).trim().split(' ');
+      const [what, sure, wav, alone] = buf.slice(0, nl).trim().split(' ');
       buf = buf.slice(nl + 1);
       if (proc !== p) return;
       if (what === 'no-english' || what === 'no-mic') off(what);
       if (what !== 'heard') continue;
       const audio = wav === '-' ? null : new Uint8Array(Buffer.from(wav, 'base64'));
-      if (Number(sure) >= (audio ? SURE.more : SURE.alone)) onHeard({ sure: Number(sure), audio });
+      if (Number(sure) >= (audio ? SURE.more : SURE.alone)) onHeard({ sure: Number(sure), audio, alone: !audio || alone === 'alone' });
     }
   });
 }

@@ -1,6 +1,6 @@
 // Plan eval: 20 realistic requests through the configured brain. Logs valid-plan count, tool match and time-to-plan.
 // Run: npx tsx scripts/eval-plan.ts   (Ollama running, GEMMA_MODEL set or the default tag pulled)
-// Build-order rule (PRD 13.3): fewer than 17 correct plans means a larger tag or a tighter prompt.
+// Fewer than 17 correct plans means a larger tag or a tighter prompt.
 import { config } from 'dotenv';
 import { cpus, totalmem } from 'node:os';
 import { getProvider, ollamaTag, plan, setProvider } from '../electron/gemma';

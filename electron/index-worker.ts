@@ -1,3 +1,6 @@
+// A helper that runs beside the app (a "worker"), so that reading thousands of files never freezes him.
+// It talks to files.ts with messages, the same way the pages talk to main.ts.
+//
 // Worker thread: walk allowed roots, extract text, keep a MiniSearch index on disk, watch for changes, answer searches.
 import MiniSearch from 'minisearch';
 import { watch, type FSWatcher } from 'node:fs';
@@ -5,6 +8,7 @@ import { lstat, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { isDenied, isInside } from './policy';
+import { hide } from './private';
 import { attrOf, ext, extractText, isHiddenAttr, isPlaceholder, winAttrs, winAttrsOf } from './tools/extract';
 
 export interface Doc {
@@ -55,6 +59,7 @@ let meta = new Map<string, { id: number; mtime: number; size: number }>();
 let nextId = 1;
 let building = true;
 let dirty = 0;
+let tired = 0; // milliseconds of work since the last nap
 const watchers: FSWatcher[] = [];
 const hiddenDirs = new Set<string>(); // hidden/system folders seen by the scan: the watcher skips them too
 
@@ -63,9 +68,12 @@ const post = (m: FromWorker) => parentPort?.postMessage(m);
 async function load() {
   try {
     const raw = JSON.parse(await readFile(indexFile, 'utf8')) as { v: 1; ms: unknown; meta: [string, { id: number; mtime: number; size: number }][] };
-    ms = MiniSearch.loadJS<Doc>(raw.ms as never, OPTIONS);
+    const docs = MiniSearch.loadJS<Doc>(raw.ms as never, OPTIONS);
+    // Both or nothing, and they must agree: a number that is used twice stops the scan for good.
+    if (raw.meta.length !== docs.documentCount || !raw.meta.every(([p, m]) => typeof p === 'string' && docs.has(m.id))) return;
+    ms = docs;
     meta = new Map(raw.meta);
-    nextId = Math.max(0, ...[...meta.values()].map((m) => m.id)) + 1;
+    nextId = raw.meta.reduce((n, [, m]) => Math.max(n, m.id), 0) + 1;
   } catch {
     // no index yet, or corrupt: rebuild
   }
@@ -101,12 +109,10 @@ async function indexFileAt(p: string, attrs: number) {
   const cloud = isPlaceholder(attrs);
   // Name-only for cloud placeholders (reading would trigger a download), huge files, and anything that fails to extract.
   let text = '';
+  const t0 = Date.now();
   if (!cloud && !NAME_ONLY.test(p) && st.size <= (ext(p) === 'pdf' ? MAX_PDF : MAX_FILE)) {
-    const t0 = Date.now();
     const r = await extractText(p, INDEX_TEXT);
-    if ('text' in r) text = r.text;
-    // Rest as long as the file took: at most half of one core, so an old laptop stays usable during the first scan.
-    await sleep(Math.max(4, Date.now() - t0));
+    if ('text' in r) text = hide(r.text);
   }
   const id = nextId++;
   const doc: Doc = {
@@ -124,6 +130,12 @@ async function indexFileAt(p: string, attrs: number) {
   ms.add(doc);
   meta.set(key(p), { id, mtime: st.mtimeMs, size: st.size });
   dirty++; // saved at the end of the scan or 30 s after watcher changes: writing the whole index is expensive
+  // Rest as long as the work took: at most half of one core, so an old laptop stays usable during the first scan.
+  // In one go for many small files: the shortest nap of Windows is 15 ms, and 20,000 of those are five minutes.
+  tired += Date.now() - t0;
+  if (tired < 15) return;
+  await sleep(tired);
+  tired = 0;
 }
 
 async function walk(dir: string, attrs: Map<string, number>, seen: Set<string>) {

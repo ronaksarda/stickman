@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports, fixes and new tools are welcome. New to code? Start with [learn.md](learn.md), which explains the project from zero.
+Bug reports, fixes and new tools are welcome.
 
 ## Set up
 
@@ -32,4 +32,4 @@ GitHub runs the same checks on a clean Windows PC and also builds and starts the
 
 ## Reporting a bug
 
-Say what you asked him, what he did, what you expected, and your Windows version. Remove names, messages and keys from screenshots first.
+The quickest way is **Report a problem...** in his menu. Say what you asked him, what he did, what you expected, and your Windows version. Remove names, messages and keys from screenshots first.

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { forgetLearned, goalKey, initLearn, learnedSummary, learnFrom, recall, recordRun } from '../electron/learn';
+import { forgetLearned, goalKey, initLearn, learnedSummary, learnFrom, mayRetry, recall, recordRun } from '../electron/learn';
 
 const dir = mkdtempSync(join(tmpdir(), 'stick-learn-'));
 const file = join(dir, 'learned.json');
@@ -76,4 +76,40 @@ it('the text of a message never lands in the file', () => {
     ['open calculator and work out 12 times 34', 'open calculator and work out 12 times 34'],
   ])
     expect(goalKey(said)).toBe(kept);
+});
+
+it('a command that worked is kept whole, but not when a message can be in it', () => {
+  forgetLearned();
+  const cmd = `run ${'Add-Type System.Drawing; '.repeat(20)}`;
+  recordRun('make a QR code picture', [cmd], true);
+  expect(recall('make a QR code picture for my site').recipe).toEqual([cmd]);
+  expect(learnedSummary().length).toBeLessThan(cmd.length);
+  recordRun('text Mom that the exam went badly', [`run ./send.ps1 ${'x'.repeat(40)} the exam went badly`], true);
+  expect(JSON.stringify(recall('text Mom'))).not.toContain('exam');
+});
+
+it('tries again only when nothing was pressed or sent', () => {
+  expect(mayRetry('make a chart', ['run New-Item a.txt'], 'No library.')).toBe(true);
+  expect(mayRetry('make a chart', ['open Excel', 'click "Insert"'], 'Lost.')).toBe(false);
+  expect(mayRetry('clean up', ["run Recycle 'a'"], 'Lost.')).toBe(false);
+  expect(mayRetry('note milk', ['run Add-Content list.txt milk'], 'Lost.')).toBe(false); // it would stand there twice
+  expect(mayRetry('text Mom hi', [], 'Not found.')).toBe(false);
+  expect(mayRetry('call Ana', [], 'Did you mean Ana Lee?')).toBe(false);
+});
+
+it('does not learn from "save that" or from wandering around', () => {
+  forgetLearned();
+  recordRun('save that in a file', ['run Set-Content a.txt old'], true);
+  recordRun('find the coldest city', Array(12).fill('click "Next"'), true);
+  expect(recall('save that in a file').recipe).toEqual([]);
+  expect(recall('find the coldest city').recipe).toEqual([]);
+});
+
+it('knows the same wish in other words, and is not fooled by "on my desktop"', () => {
+  forgetLearned();
+  recordRun('make a chart of the revenue in sales.csv', ['run chart'], true);
+  recordRun('make a happy melody file on my desktop', ['run beep'], true);
+  expect(recall('draw a graph of the expenses').recipe).toEqual(['run chart']);
+  expect(recall('create a sad tune').recipe).toEqual(['run beep']);
+  expect(recall('make a PDF file on my desktop').recipe).toEqual([]);
 });

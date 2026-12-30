@@ -37,9 +37,12 @@ vi.mock('../electron/memory', () => ({ profileSummary: () => '', recallGraph: ()
 
 const wf = await import('../electron/workflow');
 const { rt } = await import('../electron/tools/rt');
+const { recall } = await import('../electron/learn');
 rt.settings = () => ({ speakFileNames: false, sendFileNames: false }) as never;
 const said: string[] = [];
 const confirms: string[] = [];
+const offered: string[] = [];
+const rated: boolean[] = [];
 wf.initWorkflow({
   say: (t) => said.push(t),
   progress: () => undefined,
@@ -52,6 +55,8 @@ wf.initWorkflow({
   closeConfirm: () => undefined,
   showTarget: () => undefined,
   offerShortcut: () => undefined,
+  chips: (tool) => offered.push(tool),
+  rated: (ok) => rated.push(ok),
 });
 const tick = () => new Promise((r) => setTimeout(r, 50));
 
@@ -59,6 +64,90 @@ beforeEach(() => {
   calls.length = 0;
   said.length = 0;
   confirms.length = 0;
+});
+
+describe('the small buttons after an answer', () => {
+  const agent = (goal: string) => ({ steps: [{ tool: 'agent.do' as const, args: { goal } }], reply: '' });
+
+  it('"Right" is silent, and only counts right after a job', async () => {
+    plans.push(agent('x'));
+    await wf.request('rename my holiday folder');
+    expect(offered.at(-1)).toBe('agent.do');
+    said.length = 0;
+    await wf.request('Right');
+    expect([rated.at(-1), said]).toEqual([true, []]);
+    plans.push({ steps: [], reply: 'Right what?' });
+    await wf.request('right');
+    expect(said).toEqual(['Right what?']);
+  });
+
+  it('"Not right": the next words are the correction, whatever they start with', async () => {
+    plans.push(agent('x'));
+    await wf.request('write a birthday line for Mom');
+    await wf.request('Not right');
+    expect([rated.at(-1), said.at(-1)]).toEqual([false, "Okay, let's fix it. What should be different?"]);
+    plans.push(agent('again'));
+    await wf.request('make it capital letters');
+    expect(recall('write a birthday line for Mom').lessons.join()).toContain('make it capital letters');
+    await wf.request('Not right');
+    await wf.request('never mind');
+    expect(said.at(-1)).toBe("Okay, we'll leave it.");
+  });
+
+  it('"Do it for me" is the question from before as a job, and nothing for a tray click', async () => {
+    await wf.request('how do I add a page number on this screen?', false, null);
+    expect(calls.at(-1)?.tool).toBe('screen.look');
+    await wf.request('And then?');
+    await wf.request('Do it for me');
+    expect(calls.at(-1)?.tool).toBe('agent.do');
+    expect(calls.at(-1)?.args.goal).toMatch(/^how do I add a page number/);
+    const n = offered.length;
+    await wf.request('tray', false, [{ tool: 'agent.do', args: { goal: 'x' } }]);
+    expect(offered).toHaveLength(n);
+  });
+});
+
+it('a total of their file that the planner made up is worked out instead of said', async () => {
+  plans.push({ steps: [], reply: 'The total is 9,999.' }, { steps: [], reply: 'About 1,428 million people.' });
+  await wf.request('what is the total in my sales file?');
+  expect(calls.at(-1)?.tool).toBe('agent.do');
+  expect(said.join()).not.toContain('9,999');
+  await wf.request('how many people live in India?');
+  expect(said.at(-1)).toContain('1,428');
+});
+
+it('a question about what he built is no order to change it', async () => {
+  const change = () => ({ steps: [{ tool: 'code.change' as const, args: { what: 'x' } }], reply: '' });
+  plans.push(change(), change());
+  await wf.request('why does the snake not turn?');
+  expect(calls.at(-1)?.tool).toBe('agent.do');
+  await wf.request('can the title be blue?');
+  expect(calls.at(-1)?.tool).not.toBe('screen.look');
+});
+
+describe('his question about the day', () => {
+  const meeting = () => ({ steps: [{ tool: 'calendar.add' as const, args: { title: 'Meeting', start: '2027-01-01T10:00', minutes: 60 } }], reply: '' });
+  it.each(["I don't know yet, forget it", 'text Dad that dinner is ready', 'sort my downloads'])('"%s" is no answer: no meeting at a time nobody said', async (words) => {
+    plans.push(meeting());
+    await wf.request('set up a meeting with Mom');
+    expect(said.at(-1)).toBe('Which day, and what time?');
+    await wf.request(words);
+    expect(calls.map((c) => c.tool)).not.toContain('calendar.add');
+  });
+  it('is gone after "stop", so the next wish is a new one', async () => {
+    plans.push(meeting());
+    await wf.request('set up a meeting with Mom');
+    await wf.request('stop');
+    plans.push(meeting());
+    await wf.request('the one on the left');
+    expect(said.at(-1)).toBe('Which day, and what time?');
+  });
+  it('still takes a day', async () => {
+    plans.push(meeting(), meeting());
+    await wf.request('set up a meeting with Mom');
+    await wf.request('Friday at 3pm');
+    expect(calls.map((c) => c.tool)).toContain('calendar.add');
+  });
 });
 
 describe('couch-request workflow', () => {
@@ -111,7 +200,7 @@ describe('couch-request workflow', () => {
     await wf.request('yes');
     await tick();
     expect(calls).toHaveLength(0);
-    expect(said).toContain('Tap Yes on the sheet. Rules.');
+    expect(said).toContain('Please tap Yes yourself. That way nobody else can say it.');
     await wf.request('no');
     await tick();
     wf.answerConfirm(confirms[0], true); // a late tap after the No does nothing
@@ -149,7 +238,7 @@ describe('mid-task questions, stop and corrections', () => {
   it('only a tap on the sheet on screen says yes; a spoken no says no', async () => {
     const a = wf.ask(info, live().signal);
     await wf.request('yes');
-    expect(said.at(-1)).toContain('Tap Yes');
+    expect(said.at(-1)).toContain('tap Yes');
     wf.answerConfirm('00000000-0000-4000-8000-000000000000', true); // some other sheet
     wf.answerConfirm(confirms.at(-1)!, true);
     expect(await a).toBe(true);
@@ -195,6 +284,12 @@ describe('mid-task questions, stop and corrections', () => {
     expect(running[1].aborted).toBe(true);
   });
 
+  it('a scheduled page opens although its label does not name the site', async () => {
+    void wf.runScheduled({ tool: 'web.open', args: { url: 'https://otterfans.example/news' } }, 'morning news');
+    await new Promise((r) => setTimeout(r, 400));
+    expect(calls.map((c) => c.tool)).toEqual(['web.open']);
+  });
+
   it('a second wish waits for the running task; a correction replaces it', async () => {
     const { tools } = await import('../electron/tools');
     const goals: string[] = [];
@@ -215,6 +310,36 @@ describe('mid-task questions, stop and corrections', () => {
     await wf.stop();
   });
 
+  it('a wish right after Stop runs, and the next one waits behind it', async () => {
+    const { tools } = await import('../electron/tools');
+    const goals: string[] = [];
+    // Stopped, he still needs a moment to put things down.
+    (tools as Record<string, unknown>)['agent.do'] = { run: (a: { goal: string }, ctx: { signal: AbortSignal }) => new Promise((res, rej) => (goals.push(a.goal), setTimeout(() => res({ say: 'ok' }), 900), ctx.signal.addEventListener('abort', () => setTimeout(() => rej(new Error('aborted')), 400)))) };
+    void wf.request('message Mom that lunch is on');
+    await tick();
+    void wf.stop();
+    void wf.request('text Dad the notes');
+    await new Promise((r) => setTimeout(r, 900));
+    void wf.request('text Mom the notes');
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(goals).toEqual(['message Mom that lunch is on', 'text Dad the notes', 'text Mom the notes']);
+  });
+
+  it('Stop also drops a wish that waits behind a job he is still putting down', async () => {
+    const { tools } = await import('../electron/tools');
+    const goals: string[] = [];
+    (tools as Record<string, unknown>)['agent.do'] = { run: (a: { goal: string }, ctx: { signal: AbortSignal }) => new Promise((_res, rej) => (goals.push(a.goal), ctx.signal.addEventListener('abort', () => setTimeout(() => rej(new Error('aborted')), 500)))) };
+    void wf.request('message Mom that lunch is on');
+    await tick();
+    void wf.stop();
+    void wf.request('text Dad the notes');
+    await tick();
+    await wf.request('stop');
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(goals).toEqual(['message Mom that lunch is on']);
+    expect(wf.waitsForUser()).toBe(false);
+  });
+
   it('a question in the middle of a task does not count as busy, so the watch can answer it', async () => {
     const { tools } = await import('../electron/tools');
     (tools as Record<string, unknown>)['agent.do'] = { run: async (_a: unknown, ctx: { signal: AbortSignal }) => ({ say: (await wf.ask(info, ctx.signal)) ? 'sent' : 'left it' }) };
@@ -231,6 +356,7 @@ describe('mid-task questions, stop and corrections', () => {
     plans.push({ steps: [], reply: `Recursion is a function calling itself. ${'More detail. '.repeat(30)}` });
     await wf.request('explain recursion to me please');
     expect(said.at(-1)).toBe('Recursion is a function calling itself. More detail. The rest is in the chat.');
+    expect(wf.brief(`${'word '.repeat(60)}end.`).length).toBeLessThan(180);
   });
 
   it('opens a well-known site at once, in the browser of the user', async () => {
@@ -262,5 +388,43 @@ describe('mid-task questions, stop and corrections', () => {
     await wf.request('from now on use Edge for links');
     expect(calls).toEqual([]);
     expect(said.length).toBe(1);
+  });
+
+  it('a short right answer to a question is not taken for an echo', async () => {
+    plans.push({ steps: [], reply: 'Venus is bigger.' });
+    await wf.request('which is bigger, mars or venus');
+    expect(said.at(-1)).toBe('Venus is bigger.');
+  });
+
+  it('picking waits for the task, so a request from the watch stays one until the end', async () => {
+    rt.full = () => true; // else the delete asks first
+    plans.push({ steps: [{ tool: 'file.search', args: {} }, { tool: 'file.delete', args: { ref: '$prev' } }], reply: 'k' });
+    await wf.request('delete the budget');
+    let done = false;
+    const { tools } = await import('../electron/tools');
+    (tools as Record<string, unknown>)['file.delete'] = { run: async () => (await tick(), (done = true), { say: 'gone' }) };
+    await wf.request('first');
+    rt.full = () => false;
+    expect(done).toBe(true);
+  });
+
+  it('"done" or a second wish while he waits for a tap does not kill the task', async () => {
+    const { tools } = await import('../electron/tools');
+    let cancelled = false;
+    (tools as Record<string, unknown>)['agent.do'] = { run: async (_a: unknown, ctx: { signal: AbortSignal }) => (rt.working(true), ctx.signal.addEventListener('abort', () => (cancelled = true)), { say: (await wf.ask(info, ctx.signal)) ? 'sent' : 'left it' }) };
+    plans.push({ steps: [{ tool: 'agent.do', args: { goal: 'x' } }], reply: '' });
+    const run = wf.request('sign in for me somewhere');
+    await tick();
+    await wf.request('done');
+    expect(said.at(-1)).toBe('Please tap Yes yourself. That way nobody else can say it.');
+    void wf.request('what is the weather in Delhi');
+    await tick();
+    expect(cancelled).toBe(false);
+    plans.push({ steps: [], reply: 'Sunny there.' });
+    wf.answerConfirm(confirms.at(-1)!, true);
+    await run;
+    expect(said).toContain('sent');
+    await new Promise((r) => setTimeout(r, 500));
+    expect(said.at(-1)).toBe('Sunny there.');
   });
 });
