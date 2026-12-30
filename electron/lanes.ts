@@ -71,7 +71,8 @@ export function lanes(chosen: string, o: { long?: Long; images?: boolean; tokens
   const add = (via: Via, model: string, eyes = false) => KEYS[via]() && !out.some((l) => l.id === `${via}/${model}`) && out.push({ id: `${via}/${model}`, via, model, eyes });
   // Someone who picked a Gemma gets that Gemma, not another Google model.
   const google = !chosen.startsWith('gemini-') ? [chosen] : long === 'edit' ? EDITORS : long ? [env('GEMINI_CODE_MODEL') || CODERS[0], ...CODERS, chosen] : [chosen, ...QUICK];
-  for (const m of google) if (m) add('gemini', m, true);
+  // The free Gemmas were overloaded two times out of three (December 2026): no help when a quick one is slow, only when nothing else is left.
+  for (const m of google) if (m && !(o.other && m !== chosen && m.startsWith('gemma-'))) add('gemini', m, true);
   add('own', env('BRAIN_MODEL'));
   if (!long) add('groq', env('GROQ_MODEL') || 'openai/gpt-oss-120b'); // its minute is too small for a whole program
   add('openrouter', long ? 'z-ai/glm-5.3:free' : 'google/gemma-4-26b-a4b-it:free', !long);

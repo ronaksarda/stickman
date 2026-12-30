@@ -12,7 +12,7 @@ Tell him what you want. He writes the code, finds the bug, makes the file and sh
 
 </div>
 
-Hold a key, talk, let go. He answers out loud, does the job behind your windows, and asks before he sends, deletes or buys anything. Then he goes back to being tiny in his corner. You can also throw him.
+Click him, talk, stop. He answers out loud, does the job behind your windows, and asks before he sends, deletes or buys anything. Then he goes back to standing in his corner. You can also throw him.
 
 ## What you can ask him
 
@@ -58,7 +58,7 @@ Hold a key, talk, let go. He answers out loud, does the job behind your windows,
 ## How he behaves
 
 - **He asks once.** One Yes covers the plain steps of a job. Sending, deleting for good, paying, signing in and commands that use the internet ask every time.
-- **He stays out of your way.** Tiny when he has nothing to do, gone while a game or a film fills the screen, and he never starts a chat by himself.
+- **He stays out of your way.** Small, in a corner, gone while a game or a film fills the screen, and he never starts a chat by himself.
 - **He keeps the old version.** Before a command changes a file that it names, he saves a copy. "Bring back the old one" gets it.
 - **He covers private things.** Password boxes, card numbers, private windows and the bank pages he knows are hidden before anything goes to the AI. He can miss some, for example in photos.
 - **He learns.** What worked last time, and what you corrected, he uses next time. It stays on your PC.

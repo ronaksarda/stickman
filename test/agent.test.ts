@@ -673,3 +673,22 @@ it('a bug in a file of theirs goes to the agent, a wish for his own project does
   expect(toAgent([find, change] as never, 'my shop script crashes, fix it')[0].tool).toBe('agent.do');
   expect(toAgent([change] as never, 'make the snake faster')[0].tool).toBe('code.change');
 });
+
+describe('answering a mail', () => {
+  const draft = [{ tool: 'mail.draft', args: { to: 'Adam', subject: 'Re: Spot', body: 'Sounds good.' } }] as never;
+  it('goes into the thread, not into a new mail without an address; it is only sent when they say send', () => {
+    const [a] = toAgent(draft, 'Can you draft him a reply that this sounds good');
+    expect(a.tool).toBe('agent.do');
+    expect(String(a.args.goal)).toMatch(/click Reply[\s\S]*Sounds good\.[\s\S]*Do not send it/);
+    expect(String(toAgent(draft, 'reply that it sounds good and send it')[0].args.goal)).toMatch(/Then click Send/);
+    expect(toAgent(draft, 'write Adam a mail that it sounds good')[0].tool).toBe('mail.draft');
+  });
+  it('never types an address that stands nowhere', async () => {
+    const c = chat([{ do: 'type', id: 3, text: 'adam@example.com' } as Act, { do: 'stuck', say: 'What is his address?' }], { goal: 'reply to Adam' });
+    expect((await c.run).say).toBe('What is his address?');
+    expect(c.did).not.toContain('type adam@example.com');
+    const ok = chat([{ do: 'type', id: 3, text: 'adam@octo.test' } as Act, { do: 'done', say: 'Done.' }], { goal: 'type adam@octo.test into the box' });
+    await ok.run;
+    expect(ok.did).toContain('type adam@octo.test');
+  });
+});
